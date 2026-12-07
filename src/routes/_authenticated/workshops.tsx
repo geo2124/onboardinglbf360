@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Plus, Users, Building2, Calendar, MapPin, ArrowRight, Trash2, CheckCircle2 } from "lucide-react";
+import { Plus, Users, Building2, Calendar, MapPin, ArrowRight, Trash2, CheckCircle2, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { BrandHeader } from "@/components/BrandHeader";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { listSessions, createSession, deleteSession } from "@/lib/facilitator.functions";
+import {
+  listSessions,
+  createSession,
+  deleteSession,
+  getFacilitatorAccess,
+  listFacilitators,
+  addFacilitatorEmail,
+  removeFacilitatorEmail,
+} from "@/lib/facilitator.functions";
 import type { AudienceType } from "@/lib/workshop-types";
 
 export const Route = createFileRoute("/_authenticated/workshops")({
@@ -40,12 +48,49 @@ function WorkshopsDashboard() {
   const listFn = useServerFn(listSessions);
   const createFn = useServerFn(createSession);
   const deleteFn = useServerFn(deleteSession);
+  const accessFn = useServerFn(getFacilitatorAccess);
+  const listFacFn = useServerFn(listFacilitators);
+  const addFacFn = useServerFn(addFacilitatorEmail);
+  const removeFacFn = useServerFn(removeFacilitatorEmail);
 
   const [open, setOpen] = useState(false);
+  const [facOpen, setFacOpen] = useState(false);
+  const [newFacEmail, setNewFacEmail] = useState("");
   const [title, setTitle] = useState("");
   const [audienceType, setAudienceType] = useState<AudienceType>("clubs");
   const [sessionDate, setSessionDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [location, setLocation] = useState("");
+
+  const { data: access } = useQuery({
+    queryKey: ["facilitator-access"],
+    queryFn: () => accessFn(),
+    staleTime: 30_000,
+  });
+
+  const { data: facilitators = [] } = useQuery({
+    queryKey: ["facilitator-allowlist"],
+    queryFn: () => listFacFn(),
+    enabled: Boolean(access?.isSuperAdmin),
+  });
+
+  const addFacMut = useMutation({
+    mutationFn: () => addFacFn({ data: { email: newFacEmail.trim() } }),
+    onSuccess: () => {
+      toast.success("Facilitator email added");
+      setNewFacEmail("");
+      queryClient.invalidateQueries({ queryKey: ["facilitator-allowlist"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not add facilitator"),
+  });
+
+  const removeFacMut = useMutation({
+    mutationFn: (id: string) => removeFacFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Facilitator removed");
+      queryClient.invalidateQueries({ queryKey: ["facilitator-allowlist"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not remove facilitator"),
+  });
 
   const { data: sessions = [], isLoading } = useQuery({
     queryKey: ["facilitator-sessions"],
@@ -105,7 +150,69 @@ function WorkshopsDashboard() {
             </p>
           </div>
 
-          <Dialog open={open} onOpenChange={setOpen}>
+          <div className="flex shrink-0 items-center gap-2">
+            {access?.isSuperAdmin && (
+              <Dialog open={facOpen} onOpenChange={setFacOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" className="shrink-0 font-semibold">
+                    <ShieldCheck className="mr-1.5 h-4 w-4 text-primary" />
+                    <span className="hidden sm:inline">Facilitators</span>
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="sm:max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>Manage Facilitator Access</DialogTitle>
+                    <DialogDescription>
+                      Add emails to grant passwordless facilitator access via Google or Hotmail (Microsoft).
+                    </DialogDescription>
+                  </DialogHeader>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (newFacEmail.trim()) addFacMut.mutate();
+                    }}
+                    className="flex gap-2"
+                  >
+                    <Input
+                      type="email"
+                      required
+                      placeholder="facilitator@example.com"
+                      value={newFacEmail}
+                      onChange={(e) => setNewFacEmail(e.target.value)}
+                    />
+                    <Button type="submit" disabled={addFacMut.isPending} className="shrink-0">
+                      <UserPlus className="mr-1.5 h-4 w-4" />
+                      Add
+                    </Button>
+                  </form>
+                  <div className="max-h-60 divide-y overflow-y-auto rounded-lg border">
+                    {facilitators.map((f) => (
+                      <div key={f.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">{f.email}</p>
+                          {f.is_super_admin && (
+                            <span className="text-xs font-semibold text-primary">Super Admin</span>
+                          )}
+                        </div>
+                        {!f.is_super_admin && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            onClick={() => removeFacMut.mutate(f.id)}
+                            aria-label="Remove facilitator"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
+
+            <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button className="shrink-0 font-semibold">
                 <Plus className="mr-1.5 h-4 w-4" />
@@ -187,6 +294,7 @@ function WorkshopsDashboard() {
               </form>
             </DialogContent>
           </Dialog>
+          </div>
         </div>
 
         {isLoading ? (

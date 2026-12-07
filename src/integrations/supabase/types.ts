@@ -14,6 +14,31 @@ export type Database = {
   }
   public: {
     Tables: {
+      facilitator_allowlist: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          email: string
+          id: string
+          is_super_admin: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          email: string
+          id?: string
+          is_super_admin?: boolean
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          email?: string
+          id?: string
+          is_super_admin?: boolean
+        }
+        Relationships: []
+      }
       form_responses: {
         Row: {
           answers: NonNullable<Json>
@@ -274,7 +299,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      is_allowed_facilitator: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      is_super_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

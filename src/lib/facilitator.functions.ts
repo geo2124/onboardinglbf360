@@ -16,6 +16,69 @@ function generateAccessToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export const getFacilitatorAccess = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const email = (context.claims.email ?? "").toLowerCase();
+    if (!email) return { allowed: false, isSuperAdmin: false, email: "" };
+    const { data } = await context.supabase
+      .from("facilitator_allowlist")
+      .select("email, is_super_admin")
+      .ilike("email", email)
+      .maybeSingle();
+    return {
+      allowed: Boolean(data),
+      isSuperAdmin: Boolean(data?.is_super_admin),
+      email,
+    };
+  });
+
+export const listFacilitators = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("facilitator_allowlist")
+      .select("id, email, is_super_admin, added_by, created_at")
+      .order("is_super_admin", { ascending: false })
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  });
+
+export const addFacilitatorEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ email: z.string().trim().email("Please enter a valid email address").max(200) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: created, error } = await context.supabase
+      .from("facilitator_allowlist")
+      .insert({
+        email: data.email.toLowerCase(),
+        is_super_admin: false,
+        added_by: context.claims.email ?? null,
+      })
+      .select()
+      .single();
+    if (error) {
+      if (error.code === "23505") throw new Error("This email already has facilitator access.");
+      throw new Error(error.message);
+    }
+    return created;
+  });
+
+export const removeFacilitatorEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("facilitator_allowlist")
+      .delete()
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 export const listSessions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
