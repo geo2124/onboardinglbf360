@@ -54,6 +54,7 @@ import {
   updateSessionFileDownload,
   terminateSession,
   terminateAttendeeAccess,
+  reopenAttendeeForm,
 } from "@/lib/facilitator.functions";
 import {
   validateSharedFile,
@@ -97,6 +98,7 @@ function SessionCommandCenter() {
   const updateFileDownloadFn = useServerFn(updateSessionFileDownload);
   const terminateSessionFn = useServerFn(terminateSession);
   const terminateAccessFn = useServerFn(terminateAttendeeAccess);
+  const reopenFormFn = useServerFn(reopenAttendeeForm);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["session-detail", sessionId],
@@ -237,6 +239,12 @@ function SessionCommandCenter() {
       toast.success("Form deleted");
       invalidate();
     },
+  });
+
+  const reopenFormMut = useMutation({
+    mutationFn: (responseId: string) => reopenFormFn({ data: { responseId, sessionId } }),
+    onSuccess: () => { toast.success("Form reopened for this attendee"); invalidate(); },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not reopen form"),
   });
 
   function handleAddSingleAttendee(e: React.FormEvent) {
@@ -919,6 +927,17 @@ function SessionCommandCenter() {
                                       );
                                     })}
                                   </dl>
+                                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                                    <Badge variant="secondary">{r.reopened_at ? "Reopened for editing" : "Submitted"}</Badge>
+                                    {!r.reopened_at && (
+                                      <Button size="sm" variant="outline"
+                                        aria-label={`Reopen ${form.title} for ${att?.full_name ?? "attendee"}`}
+                                        disabled={reopenFormMut.isPending || session.status !== "active" || !att || att.access_revoked}
+                                        onClick={() => reopenFormMut.mutate(r.id)}>
+                                        Reopen Form
+                                      </Button>
+                                    )}
+                                  </div>
                                 </div>
                               );
                             })}

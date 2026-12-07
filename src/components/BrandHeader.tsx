@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut, LayoutDashboard, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import lbfLogo from "@/assets/lbf360-logo.png.asset.json";
+import lbfLogo from "@/assets/lbf360-transparent.png.asset.json";
 import vescioLight from "@/assets/vescio-light.png.asset.json";
 
 export function BrandHeader({ compact = false, attendeePortal = false }: { compact?: boolean; attendeePortal?: boolean }) {

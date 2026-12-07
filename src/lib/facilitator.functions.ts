@@ -480,6 +480,27 @@ export const deleteSessionForm = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const reopenAttendeeForm = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ responseId: z.string().uuid(), sessionId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: session } = await context.supabase.from("workshop_sessions")
+      .select("id, status").eq("id", data.sessionId).eq("facilitator_id", context.userId).maybeSingle();
+    if (!session || session.status !== "active") throw new Error("This active workshop is not available to you.");
+    const { data: response } = await context.supabase.from("form_responses")
+      .select("id, attendee_id").eq("id", data.responseId).eq("session_id", session.id).maybeSingle();
+    if (!response) throw new Error("Form submission not found.");
+    const { data: attendee } = await context.supabase.from("session_attendees")
+      .select("access_revoked").eq("id", response.attendee_id).eq("session_id", session.id).maybeSingle();
+    if (!attendee || attendee.access_revoked) throw new Error("This attendee no longer has workshop access.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: updated, error } = await supabaseAdmin.from("form_responses")
+      .update({ reopened_at: new Date().toISOString() }).eq("id", response.id).eq("session_id", session.id)
+      .is("reopened_at", null).select("id").single();
+    if (error || !updated) throw new Error("This form is already reopened or could not be reopened.");
+    return { ok: true };
+  });
+
 export const updateSessionFileDownload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ fileId: z.string().uuid(), isDownloadable: z.boolean() }).parse(input))

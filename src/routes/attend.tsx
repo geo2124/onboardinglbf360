@@ -38,7 +38,7 @@ import {
   type FormQuestion,
   type FormUploadAnswer,
 } from "@/lib/workshop-types";
-import lbfLogo from "@/assets/lbf360-logo.png.asset.json";
+import lbfLogo from "@/assets/lbf360-transparent.png.asset.json";
 import vescioLight from "@/assets/vescio-light.png.asset.json";
 
 const ATTENDEE_TOKEN_KEY = "lbf360_attendee_token";
@@ -348,10 +348,11 @@ function AttendeeHubPage() {
                 const existing = responses.find((r) => r.form_id === form.id);
                 return (
                   <AttendeeFormCard
-                    key={form.id}
+                    key={`${form.id}:${existing?.reopened_at ?? existing?.submitted_at ?? "new"}`}
                     token={token}
                     form={form}
                     submittedAt={existing?.submitted_at ?? null}
+                    reopenedAt={existing?.reopened_at ?? null}
                     initialAnswers={(existing?.answers as Record<string, unknown> | undefined) ?? {}}
                     onSubmitted={() => queryClient.invalidateQueries({ queryKey: ["attendee-hub", token] })}
                   />
@@ -402,12 +403,14 @@ function AttendeeFormCard({
   token,
   form,
   submittedAt,
+  reopenedAt,
   initialAnswers,
   onSubmitted,
 }: {
   token: string;
   form: { id: string; title: string; description: string | null; questions: FormQuestion[] };
   submittedAt: string | null;
+  reopenedAt: string | null;
   initialAnswers: Record<string, unknown>;
   onSubmitted: () => void;
 }) {
@@ -417,6 +420,8 @@ function AttendeeFormCard({
   const [answers, setAnswers] = useState<Record<string, unknown>>(initialAnswers);
   const [uploadingQ, setUploadingQ] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [justSubmitted, setJustSubmitted] = useState(false);
+  const locked = justSubmitted || Boolean(submittedAt && !reopenedAt);
 
   function setVal(qId: string, val: unknown) {
     setAnswers((prev) => ({ ...prev, [qId]: val }));
@@ -480,6 +485,7 @@ function AttendeeFormCard({
     setSubmitting(true);
     try {
       await submitFn({ data: { token, formId: form.id, answers } });
+      setJustSubmitted(true);
       toast.success("Form submitted!");
       onSubmitted();
     } catch (err) {
@@ -495,14 +501,16 @@ function AttendeeFormCard({
         <div className="flex items-start justify-between gap-2">
           <div>
             <CardTitle className="text-base text-navy">{form.title}</CardTitle>
-            {form.description && <CardDescription>{form.description}</CardDescription>}
+            {!locked && form.description && <CardDescription>{form.description}</CardDescription>}
           </div>
-          {submittedAt && (
+          {locked && (
             <Badge className="shrink-0 bg-success text-success-foreground">Submitted</Badge>
           )}
         </div>
       </CardHeader>
+      {!locked && (
       <CardContent>
+        {reopenedAt && <p className="mb-4 text-sm text-muted-foreground">Reopened by your facilitator. Your previous answers are loaded below.</p>}
         <form onSubmit={handleSubmit} className="space-y-5">
           {form.questions.map((q) => (
             <div key={q.id} className="space-y-2">
@@ -656,6 +664,7 @@ function AttendeeFormCard({
           </Button>
         </form>
       </CardContent>
+      )}
     </Card>
   );
 }

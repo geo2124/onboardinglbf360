@@ -45,6 +45,7 @@ export type Database = {
           attendee_id: string
           form_id: string
           id: string
+          reopened_at: string | null
           session_id: string
           submitted_at: string
         }
@@ -54,6 +55,7 @@ export type Database = {
           attendee_id: string
           form_id: string
           id?: string
+          reopened_at?: string | null
           session_id: string
           submitted_at?: string
         }
@@ -62,6 +64,7 @@ export type Database = {
           attendee_id?: string
           form_id?: string
           id?: string
+          reopened_at?: string | null
           session_id?: string
           submitted_at?: string
         }

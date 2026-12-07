@@ -1,0 +1,2 @@
+ALTER TABLE public.form_responses ADD COLUMN reopened_at timestamptz;
+COMMENT ON COLUMN public.form_responses.reopened_at IS 'Null means submitted and locked; a facilitator-set timestamp permits one update for this attendee.';

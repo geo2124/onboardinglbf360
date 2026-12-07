@@ -102,7 +102,7 @@ export const getAttendeeHub = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false }),
       supabaseAdmin
         .from("form_responses")
-        .select("id, form_id, answers, submitted_at")
+        .select("id, form_id, answers, submitted_at, reopened_at")
         .eq("attendee_id", attendee.id),
     ]);
 
@@ -193,7 +193,8 @@ export const createAttendeeUploadUrl = createServerFn({ method: "POST" })
     if (!questions.some((q) => q.id === data.questionId && q.type === "upload")) {
       throw new Error("This upload question is not available.");
     }
-
+    const { getEditableResponse } = await import("./form-submission.server");
+    await getEditableResponse(data.formId, attendee.id);
 
     const safeName = data.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
     const storagePath = `${attendee.session_id}/form-uploads/${data.formId}/${attendee.id}/${Date.now()}-${safeName}`;
@@ -238,22 +239,8 @@ export const submitAttendeeForm = createServerFn({ method: "POST" })
     }
 
 
-    const { data: saved, error } = await supabaseAdmin
-      .from("form_responses")
-      .upsert(
-        {
-          form_id: data.formId,
-          session_id: attendee.session_id,
-          attendee_id: attendee.id,
-          answers: data.answers as unknown as NonNullable<Json>,
-          submitted_at: new Date().toISOString(),
-        },
-        { onConflict: "form_id,attendee_id" },
-      )
-      .select()
-      .single();
-    if (error) throw new Error(error.message);
-    return saved;
+    const { saveFormSubmission } = await import("./form-submission.server");
+    return saveFormSubmission(data.formId, attendee.id, attendee.session_id, data.answers as NonNullable<Json>);
   });
 
 export const getSessionAccessByCode = createServerFn({ method: "GET" })

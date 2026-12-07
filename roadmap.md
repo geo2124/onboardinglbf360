@@ -1,4 +1,6 @@
 # Current tasks
-- Completed: recipient selection, file download choices, mobile attendee logos, session completion, and individual attendee access termination with history retained.
-- Completed: automated access and file-delivery rules, confirmation controls, and simulated browser checks for completed, revoked, and active attendee portals.
-- Remaining verification: live facilitator-to-attendee delivery, real stored-file downloads, and termination against a signed-in facilitator session. Requires permitted browser sign-in; temporary test-account creation was declined.
+- Completed: submitted forms collapse and lock; facilitators can reopen individual responses with previous answers restored.
+- Completed: form lifecycle tests and simulated attendee browser verification for submission, reopening, and resubmission.
+- Remaining verification: live facilitator-to-attendee workflows require permitted browser sign-in; test-account creation was previously declined.
+
+- Completed: transparent LBF 360 logo background, preserving original lettering and colors.

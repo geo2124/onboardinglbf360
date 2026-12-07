@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { attendeeSignInByEmail, getSessionAccessByCode } from "@/lib/attendee.functions";
 import { SESSION_COMPLETE_MESSAGE } from "@/lib/workshop-access";
-import lbfLogo from "@/assets/lbf360-logo.png.asset.json";
+import lbfLogo from "@/assets/lbf360-transparent.png.asset.json";
 import vescioLight from "@/assets/vescio-light.png.asset.json";
 
 const ATTENDEE_TOKEN_KEY = "lbf360_attendee_token";
