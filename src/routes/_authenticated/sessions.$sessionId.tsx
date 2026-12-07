@@ -244,8 +244,11 @@ function SessionCommandCenter() {
     }
     setUploadingFile(true);
     try {
+      const { data: authData } = await supabase.auth.getUser();
+      const userId = authData.user?.id;
+      if (!userId) throw new Error("You must be signed in to upload files.");
       const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const storagePath = `${sessionId}/shared/${Date.now()}-${safeName}`;
+      const storagePath = `${userId}/${sessionId}/shared/${Date.now()}-${safeName}`;
       const { error: upErr } = await supabase.storage
         .from("workshop-files")
         .upload(storagePath, selectedFile, { contentType: selectedFile.type, upsert: false });
