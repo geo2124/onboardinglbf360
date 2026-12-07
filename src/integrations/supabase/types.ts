@@ -145,6 +145,7 @@ export type Database = {
           id: string
           mime_type: string
           public_url: string
+          recipient_ids: string[] | null
           session_id: string
           storage_path: string
           title: string
@@ -157,6 +158,7 @@ export type Database = {
           id?: string
           mime_type: string
           public_url: string
+          recipient_ids?: string[] | null
           session_id: string
           storage_path: string
           title: string
@@ -168,6 +170,7 @@ export type Database = {
           id?: string
           mime_type?: string
           public_url?: string
+          recipient_ids?: string[] | null
           session_id?: string
           storage_path?: string
           title?: string
@@ -189,6 +192,7 @@ export type Database = {
           id: string
           is_published: boolean
           questions: NonNullable<Json>
+          recipient_ids: string[] | null
           session_id: string
           title: string
         }
@@ -199,6 +203,7 @@ export type Database = {
           id?: string
           is_published?: boolean
           questions?: NonNullable<Json>
+          recipient_ids?: string[] | null
           session_id: string
           title: string
         }
@@ -208,6 +213,7 @@ export type Database = {
           id?: string
           is_published?: boolean
           questions?: NonNullable<Json>
+          recipient_ids?: string[] | null
           session_id?: string
           title?: string
         }
@@ -227,6 +233,7 @@ export type Database = {
           created_at: string
           description: string | null
           id: string
+          recipient_ids: string[] | null
           session_id: string
           title: string
           url: string
@@ -237,6 +244,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          recipient_ids?: string[] | null
           session_id: string
           title: string
           url: string
@@ -246,6 +254,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          recipient_ids?: string[] | null
           session_id?: string
           title?: string
           url?: string
