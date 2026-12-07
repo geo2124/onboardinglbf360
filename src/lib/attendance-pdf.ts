@@ -1,5 +1,8 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { attendanceLabel, type AttendanceStatus, type AudienceType } from "./workshop-types";
+import { attendanceTotals } from "./attendance-totals";
+import { clubAudienceLabel } from "./session-audience";
+import { groupLabel, type GroupFilter } from "./attendee-groups";
 
 export interface AttendancePdfAttendee {
   full_name: string;
@@ -8,6 +11,7 @@ export interface AttendancePdfAttendee {
   presence_confirmed_at: string | null;
   attendance_status: string;
   attendance_note: string | null;
+  attendee_group?: string;
 }
 
 export interface AttendancePdfSession {
@@ -16,6 +20,9 @@ export interface AttendancePdfSession {
   session_date: string;
   location: string | null;
   join_code: string;
+  men_divisions?: string[];
+  women_divisions?: string[];
+  group_filter?: GroupFilter;
 }
 
 function safeAscii(text: string): string {
@@ -64,42 +71,51 @@ export async function buildAttendancePdf(
   });
   y -= 52;
 
+  const wrap = (text: string, size: number, maxWidth: number) => {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of safeAscii(text).split(" ")) {
+      const next = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(next, size) > maxWidth && line) { lines.push(line); line = word; }
+      else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  const audienceText = session.audience_type === "employees" ? "Federation Employees" : "Basketball Clubs";
+  const detailLines = wrap(`Group: ${audienceText} | Date: ${session.session_date} | Code: ${session.join_code}${session.location ? ` | Location: ${session.location}` : ""}${session.group_filter && session.group_filter !== "all" ? ` | Showing: ${groupLabel(session.group_filter)}` : ""}`, 9, contentWidth - 24);
+  const clubLines = session.audience_type === "clubs" ? wrap(clubAudienceLabel(session.men_divisions, session.women_divisions), 9, contentWidth - 24) : [];
+  const titleLines = wrap(session.title, 12, contentWidth - 24);
+  const boxHeight = 20 + titleLines.length * 15 + (detailLines.length + clubLines.length) * 13;
   page.drawRectangle({
     x: margin,
-    y: y - 56,
+    y: y - boxHeight,
     width: contentWidth,
-    height: 56,
+    height: boxHeight,
     color: lightBg,
     borderColor: border,
     borderWidth: 1,
   });
 
-  const audienceText = session.audience_type === "employees" ? "Federation Employees" : "Basketball Clubs";
-  page.drawText(safeAscii(session.title), {
-    x: margin + 12,
-    y: y - 20,
-    size: 12,
-    font: bold,
-    color: navy,
-  });
-  page.drawText(
-    safeAscii(
-      `Group: ${audienceText}   |   Date: ${session.session_date}   |   Code: ${session.join_code}${session.location ? `   |   Location: ${session.location}` : ""}`,
-    ),
-    { x: margin + 12, y: y - 40, size: 9, font, color: slate },
-  );
-  y -= 74;
-
-  const presentCount = attendees.filter((a) => a.attendance_status === "present").length;
-  const leftEarlyCount = attendees.filter((a) => a.attendance_status === "left_early").length;
-  const absentCount = attendees.filter((a) => a.attendance_status === "absent").length;
-  const pendingCount = attendees.filter((a) => a.attendance_status === "pending").length;
+  let detailY = y - 20;
+  for (const line of titleLines) { page.drawText(line, { x: margin + 12, y: detailY, size: 12, font: bold, color: navy }); detailY -= 15; }
+  for (const line of [...detailLines, ...clubLines]) { page.drawText(line, { x: margin + 12, y: detailY, size: 9, font, color: slate }); detailY -= 13; }
+  y -= boxHeight + 18;
+  const totals = attendanceTotals(attendees);
 
   page.drawText(
-    `Total: ${attendees.length}     Present: ${presentCount}     Left Early: ${leftEarlyCount}     Did Not Attend: ${absentCount}     Pending: ${pendingCount}`,
+    `Total Attendees: ${totals.total}     Present: ${totals.present}     Absent: ${totals.absent}`,
     { x: margin, y, size: 9.5, font: bold, color: navy },
   );
-  y -= 20;
+  y -= 15;
+  page.drawText(`Left Early: ${totals.leftEarly}     Pending: ${totals.pending}     Check-ins Confirmed: ${totals.confirmed}`, { x: margin, y, size: 9, font, color: slate });
+  y -= 22;
+  if (attendees.some((a) => a.attendee_group)) {
+    const employees = attendees.filter((a) => a.attendee_group === "employees").length;
+    const clubs = attendees.filter((a) => a.attendee_group === "clubs").length;
+    page.drawText(`Employees: ${employees}     Club representatives: ${clubs}`, { x: margin, y, size: 9, font, color: slate });
+    y -= 20;
+  }
 
   const cols = [
     { label: "#", x: margin + 6 },

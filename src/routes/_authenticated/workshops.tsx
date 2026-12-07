@@ -28,6 +28,8 @@ import {
   removeFacilitatorEmail,
 } from "@/lib/facilitator.functions";
 import type { AudienceType } from "@/lib/workshop-types";
+import { ClubAudiencePicker, parseDivisionInput } from "@/components/ClubAudiencePicker";
+import { clubAudienceLabel } from "@/lib/session-audience";
 
 export const Route = createFileRoute("/_authenticated/workshops")({
   head: () => ({
@@ -60,6 +62,8 @@ function WorkshopsDashboard() {
   const [audienceType, setAudienceType] = useState<AudienceType>("clubs");
   const [sessionDate, setSessionDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [location, setLocation] = useState("");
+  const [men, setMen] = useState<string | null>(null);
+  const [women, setWomen] = useState<string | null>(null);
 
   const { data: access } = useQuery({
     queryKey: ["facilitator-access"],
@@ -103,6 +107,8 @@ function WorkshopsDashboard() {
         data: {
           title: title.trim(),
           audienceType,
+          menDivisions: parseDivisionInput(men),
+          womenDivisions: parseDivisionInput(women),
           sessionDate,
           location: location.trim() || undefined,
         },
@@ -111,6 +117,8 @@ function WorkshopsDashboard() {
       toast.success("Workshop session created");
       setTitle("");
       setLocation("");
+      setMen(null);
+      setWomen(null);
       setOpen(false);
       queryClient.invalidateQueries({ queryKey: ["facilitator-sessions"] });
     },
@@ -219,7 +227,7 @@ function WorkshopsDashboard() {
                 New Session
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
               <DialogHeader>
                 <DialogTitle>Create Workshop Session</DialogTitle>
                 <DialogDescription>Choose the target group and details for this LBF 360 training session.</DialogDescription>
@@ -266,6 +274,7 @@ function WorkshopsDashboard() {
                   </div>
                 </div>
 
+                {audienceType === "clubs" && <ClubAudiencePicker men={men} women={women} onMenChange={setMen} onWomenChange={setWomen} />}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="ws-date">Date</Label>
@@ -336,6 +345,8 @@ function WorkshopsDashboard() {
                     </span>
                   </div>
                   <CardTitle className="line-clamp-2 text-lg text-navy">{s.title}</CardTitle>
+                  <p className="text-xs text-muted-foreground">{s.employeeCount > 0 && s.clubCount > 0 ? "Hybrid · " : ""}{s.employeeCount} Employees · {s.clubCount} Club representatives</p>
+                  {s.audience_type === "clubs" && <p className="text-xs text-muted-foreground">{clubAudienceLabel(s.men_divisions, s.women_divisions)}</p>}
                   <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" />
@@ -350,6 +361,10 @@ function WorkshopsDashboard() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    {[["Attendees", s.counts.total], ["Present", s.counts.present], ["Absent", s.counts.absent]].map(([label, value]) => <div key={label} className="rounded-lg border p-2"><strong className="block text-lg text-navy">{value}</strong>{label}</div>)}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Pending: {s.counts.pending} · Left early: {s.counts.leftEarly}</p>
                   <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-xs">
                     <span className="text-muted-foreground">
                       <strong className="text-foreground">{s.counts.total}</strong> invited
@@ -361,7 +376,7 @@ function WorkshopsDashboard() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Button asChild className="flex-1 font-semibold" size="sm">
-                      <Link to="/sessions/$sessionId" params={{ sessionId: s.id }}>
+                      <Link to="/sessions/$sessionId" params={{ sessionId: s.id }} search={{ group: "all" }}>
                         Open Command Center
                         <ArrowRight className="ml-1.5 h-4 w-4" />
                       </Link>

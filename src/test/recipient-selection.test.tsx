@@ -18,6 +18,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("recipient selection controls", () => {
+  it("sends a form to the Employees group without selecting club representatives", () => {
+    const create = vi.fn();
+    const grouped = attendees.map((a, i) => ({ ...a, attendee_group: i === 0 ? "employees" : "clubs" }));
+    render(<FormBuilderDialog attendees={grouped} isPending={false} onCreate={create} />);
+    fireEvent.click(screen.getByRole("button", { name: "Build & Send Form" }));
+    fireEvent.change(screen.getByLabelText("Form Title", { exact: true }), { target: { value: "Employee feedback" } });
+    fireEvent.change(screen.getByPlaceholderText("Enter your question...", { exact: true }), { target: { value: "Your feedback?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Employees (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish Form to Attendees" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ recipientIds: [attendees[0]!.id] }));
+  });
   it("selects one, then multiple, then returns to everyone", () => {
     const changed = vi.fn();
     function Harness() {

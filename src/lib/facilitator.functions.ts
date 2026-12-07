@@ -10,6 +10,8 @@ import {
 } from "./workshop-types";
 import { recipientIdsSchema, validateMaterialRecipients } from "./material-recipients";
 import type { Json } from "@/integrations/supabase/types";
+import { attendanceTotals } from "./attendance-totals";
+import { clubAudienceSchema, requireClubDivisions } from "./session-audience";
 
 function generateAccessToken(): string {
   const bytes = new Uint8Array(18);
@@ -86,28 +88,28 @@ export const listSessions = createServerFn({ method: "GET" })
     const { supabase } = context;
     const { data: sessions, error } = await supabase
       .from("workshop_sessions")
-      .select("id, title, audience_type, session_date, location, join_code, status, created_at")
+      .select("id, title, audience_type, session_date, location, join_code, status, created_at, men_divisions, women_divisions")
       .order("session_date", { ascending: false })
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
 
     const { data: attendees, error: attErr } = await supabase
       .from("session_attendees")
-      .select("session_id, presence_confirmed, attendance_status");
+      .select("session_id, presence_confirmed, attendance_status, attendee_group");
     if (attErr) throw new Error(attErr.message);
 
-    const counts = new Map<string, { total: number; confirmed: number; present: number }>();
+    const grouped = new Map<string, NonNullable<typeof attendees>>();
     for (const a of attendees ?? []) {
-      const cur = counts.get(a.session_id) ?? { total: 0, confirmed: 0, present: 0 };
-      cur.total += 1;
-      if (a.presence_confirmed) cur.confirmed += 1;
-      if (a.attendance_status === "present") cur.present += 1;
-      counts.set(a.session_id, cur);
+      const rows = grouped.get(a.session_id) ?? [];
+      rows.push(a);
+      grouped.set(a.session_id, rows);
     }
 
     return (sessions ?? []).map((s) => ({
       ...s,
-      counts: counts.get(s.id) ?? { total: 0, confirmed: 0, present: 0 },
+      counts: attendanceTotals(grouped.get(s.id) ?? []),
+      employeeCount: (grouped.get(s.id) ?? []).filter((a) => a.attendee_group === "employees").length,
+      clubCount: (grouped.get(s.id) ?? []).filter((a) => a.attendee_group === "clubs").length,
     }));
   });
 
@@ -121,10 +123,12 @@ export const createSession = createServerFn({ method: "POST" })
         sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Valid date required"),
         location: z.string().trim().max(160).optional(),
       })
+      .extend(clubAudienceSchema.shape)
       .parse(input),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    requireClubDivisions(data.audienceType, data.menDivisions, data.womenDivisions);
     const joinCode = generateJoinCode();
     const { data: created, error } = await supabase
       .from("workshop_sessions")
@@ -135,6 +139,8 @@ export const createSession = createServerFn({ method: "POST" })
         session_date: data.sessionDate,
         location: data.location || null,
         join_code: joinCode,
+        men_divisions: data.audienceType === "clubs" ? data.menDivisions : [],
+        women_divisions: data.audienceType === "clubs" ? data.womenDivisions : [],
       })
       .select()
       .single();
@@ -151,6 +157,18 @@ export const deleteSession = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.sessionId);
     if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const updateClubAudience = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => clubAudienceSchema.extend({ sessionId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    requireClubDivisions("clubs", data.menDivisions, data.womenDivisions);
+    const { data: updated, error } = await context.supabase.from("workshop_sessions")
+      .update({ men_divisions: data.menDivisions, women_divisions: data.womenDivisions })
+      .eq("id", data.sessionId).eq("audience_type", "clubs").select("id").single();
+    if (error || !updated) throw new Error("Could not update this club session.");
     return { ok: true };
   });
 
@@ -255,15 +273,20 @@ export const addAttendees = createServerFn({ method: "POST" })
             }),
           )
           .min(1),
+        attendeeGroup: z.enum(["employees", "clubs"]).optional(),
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
+    const { data: session, error: sessionError } = await context.supabase.from("workshop_sessions")
+      .select("audience_type").eq("id", data.sessionId).single();
+    if (sessionError || !session) throw new Error("Workshop session not found.");
     const rows = data.attendees.map((a) => ({
       session_id: data.sessionId,
       full_name: a.fullName,
       email: a.email.toLowerCase(),
       access_token: generateAccessToken(),
+      attendee_group: data.attendeeGroup ?? session.audience_type,
     }));
     const { data: inserted, error } = await context.supabase
       .from("session_attendees")
@@ -282,6 +305,16 @@ export const removeAttendee = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.attendeeId);
     if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const updateAttendeeGroup = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ attendeeId: z.string().uuid(), sessionId: z.string().uuid(), attendeeGroup: z.enum(["employees", "clubs"]) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: updated, error } = await context.supabase.from("session_attendees")
+      .update({ attendee_group: data.attendeeGroup }).eq("id", data.attendeeId).eq("session_id", data.sessionId).select("id").single();
+    if (error || !updated) throw new Error("Could not update this attendee's group.");
     return { ok: true };
   });
 

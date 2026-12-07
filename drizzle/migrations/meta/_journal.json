@@ -64,6 +64,20 @@
       "when": 1796616522838,
       "tag": "0008_individual_form_reopening",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796616759564,
+      "tag": "0009_club_session_gender_divisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796616990891,
+      "tag": "0010_hybrid_workshop_attendee_groups",
+      "breakpoints": true
     }
   ]
 }

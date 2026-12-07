@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
+import { groupRecipients, groupLabel } from "@/lib/attendee-groups";
 
-export interface RecipientAttendee { id: string; full_name: string; email: string }
+export interface RecipientAttendee { id: string; full_name: string; email: string; attendee_group?: string }
 
 export function RecipientPicker({ attendees, value, onChange }: {
   attendees: RecipientAttendee[];
@@ -17,7 +18,12 @@ export function RecipientPicker({ attendees, value, onChange }: {
         <Button type="button" size="sm" variant={value !== null ? "default" : "outline"} aria-pressed={value !== null} onClick={() => onChange(value ?? [])}>
           Selected attendees
         </Button>
+        {(["employees", "clubs"] as const).map((group) => {
+          const ids = groupRecipients(attendees, group);
+          return <Button key={group} type="button" size="sm" variant="outline" disabled={!ids.length} onClick={() => onChange(ids)}>{groupLabel(group)} ({ids.length})</Button>;
+        })}
       </div>
+      <p className="text-xs text-muted-foreground">Group buttons select everyone currently in that group. You can adjust individual recipients below.</p>
       {value !== null && (
         <>
           <p className="text-xs text-muted-foreground">Choose one or more attendees · {value.length} selected</p>

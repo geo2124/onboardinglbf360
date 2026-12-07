@@ -66,8 +66,16 @@ import {
   type FormUploadAnswer,
 } from "@/lib/workshop-types";
 import { buildAttendancePdf, deliverFile } from "@/lib/attendance-pdf";
+import { attendanceTotals } from "@/lib/attendance-totals";
+import { clubAudienceLabel } from "@/lib/session-audience";
+import { ClubAudiencePicker, parseDivisionInput } from "@/components/ClubAudiencePicker";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { updateClubAudience, updateAttendeeGroup } from "@/lib/facilitator.functions";
+
+import { matchesGroup, materialMatchesGroup, groupLabel, type AttendeeGroup, type GroupFilter } from "@/lib/attendee-groups";
 
 export const Route = createFileRoute("/_authenticated/sessions/$sessionId")({
+  validateSearch: (search: Record<string, unknown>) => ({ group: search["group"] === "employees" || search["group"] === "clubs" ? search["group"] : "all" }),
   head: () => ({
     meta: [
       { title: "Workshop Command Center — LBF 360" },
@@ -83,7 +91,18 @@ export const Route = createFileRoute("/_authenticated/sessions/$sessionId")({
 
 function SessionCommandCenter() {
   const { sessionId } = Route.useParams();
+  const groupFilter = Route.useSearch().group as GroupFilter;
+  const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
+  const [audienceOpen, setAudienceOpen] = useState(false);
+  const [men, setMen] = useState<string | null>(null);
+  const [women, setWomen] = useState<string | null>(null);
+  const updateAudienceFn = useServerFn(updateClubAudience);
+  const updateAudienceMut = useMutation({
+    mutationFn: () => updateAudienceFn({ data: { sessionId, menDivisions: parseDivisionInput(men), womenDivisions: parseDivisionInput(women) } }),
+    onSuccess: () => { setAudienceOpen(false); queryClient.invalidateQueries({ queryKey: ["session-detail", sessionId] }); queryClient.invalidateQueries({ queryKey: ["facilitator-sessions"] }); toast.success("Club audience updated"); },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not update club audience"),
+  });
 
   const detailFn = useServerFn(getSessionDetail);
   const addAttendeesFn = useServerFn(addAttendees);
@@ -109,6 +128,9 @@ function SessionCommandCenter() {
   // Attendee form state
   const [attName, setAttName] = useState("");
   const [attEmail, setAttEmail] = useState("");
+  const [attGroup, setAttGroup] = useState<AttendeeGroup | null>(null);
+  const groupFn = useServerFn(updateAttendeeGroup);
+  const groupMut = useMutation({ mutationFn: (p: { attendeeId: string; attendeeGroup: AttendeeGroup }) => groupFn({ data: { sessionId, ...p } }), onSuccess: () => { invalidate(); queryClient.invalidateQueries({ queryKey: ["facilitator-sessions"] }); }, onError: (err) => toast.error(err instanceof Error ? err.message : "Could not update group") });
   const [bulkText, setBulkText] = useState("");
   const [showBulk, setShowBulk] = useState(false);
 
@@ -150,7 +172,7 @@ function SessionCommandCenter() {
 
   const addAttMut = useMutation({
     mutationFn: (list: Array<{ fullName: string; email: string }>) =>
-      addAttendeesFn({ data: { sessionId, attendees: list } }),
+      addAttendeesFn({ data: { sessionId, attendees: list, attendeeGroup: attGroup ?? (data?.session.audience_type === "employees" ? "employees" : "clubs") } }),
     onSuccess: () => {
       toast.success("Attendee access granted");
       setAttName("");
@@ -338,8 +360,11 @@ function SessionCommandCenter() {
           session_date: data.session.session_date,
           location: data.session.location,
           join_code: data.session.join_code,
+          men_divisions: data.session.men_divisions,
+          women_divisions: data.session.women_divisions,
+          group_filter: groupFilter,
         },
-        data.attendees,
+        data.attendees.filter((a) => matchesGroup(a, groupFilter)),
       );
       const slug = data.session.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
       await deliverFile(blob, `LBF360-Attendance-${slug}-${data.session.session_date}.pdf`);
@@ -382,9 +407,15 @@ function SessionCommandCenter() {
   }
 
   const { session, attendees, links, files, forms, responses } = data;
+  const visibleAttendees = attendees.filter((a) => matchesGroup(a, groupFilter));
+  const visibleLinks = links.filter((m) => materialMatchesGroup(m.recipient_ids, attendees, groupFilter));
+  const visibleFiles = files.filter((m) => materialMatchesGroup(m.recipient_ids, attendees, groupFilter));
+  const visibleForms = forms.filter((m) => materialMatchesGroup(m.recipient_ids, attendees, groupFilter));
+  const visibleResponses = responses.filter((r) => visibleAttendees.some((a) => a.id === r.attendee_id));
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const sessionJoinUrl = `${origin}/?code=${session.join_code}`;
-  const confirmedCount = attendees.filter((a) => a.presence_confirmed).length;
+  const confirmedCount = visibleAttendees.filter((a) => a.presence_confirmed).length;
+  const totals = attendanceTotals(visibleAttendees);
 
   return (
     <div className="min-h-screen bg-background pb-12">
@@ -420,9 +451,16 @@ function SessionCommandCenter() {
               <h1 className="truncate font-[family-name:var(--font-display)] text-2xl font-extrabold uppercase tracking-tight text-navy sm:text-3xl">
                 {session.title}
               </h1>
+              {session.audience_type === "clubs" && <p className="text-sm text-muted-foreground">{clubAudienceLabel(session.men_divisions, session.women_divisions)}</p>}
+              <p className="text-xs text-muted-foreground">Employees: {attendees.filter((a) => a.attendee_group === "employees").length} · Club representatives: {attendees.filter((a) => a.attendee_group === "clubs").length}</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {session.audience_type === "clubs" && <Button size="sm" variant="outline" onClick={() => {
+                setMen(session.men_divisions.length ? session.men_divisions.join(", ") : null);
+                setWomen(session.women_divisions.length ? session.women_divisions.join(", ") : null);
+                setAudienceOpen(true);
+              }}>Edit Club Audience</Button>}
               <TerminateAccessButton
                 label="Terminate Session"
                 title="Terminate this workshop session?"
@@ -442,23 +480,40 @@ function SessionCommandCenter() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2" aria-label="Workshop group filter">
+          {(["all", "employees", "clubs"] as const).map((group) => <Button key={group} size="sm" variant={groupFilter === group ? "default" : "outline"} aria-pressed={groupFilter === group} onClick={() => navigate({ search: { group } })}>{group === "all" ? "All groups" : groupLabel(group)}</Button>)}
+          <p className="w-full text-xs text-muted-foreground">Filters attendees, links, files, forms, responses, totals, and the exported PDF. Shared-to-all materials appear in both groups.</p>
+        </div>
+        <section aria-label="Attendance totals" className="grid grid-cols-3 gap-3">
+          {[["Total Attendees", totals.total], ["Present", totals.present], ["Absent", totals.absent]].map(([label, value]) => <Card key={label}><CardContent className="p-3 text-center"><p className="text-2xl font-bold text-navy">{value}</p><p className="text-xs text-muted-foreground">{label}</p></CardContent></Card>)}
+          <p className="col-span-3 text-xs text-muted-foreground">Pending: {totals.pending} · Left early: {totals.leftEarly} · Check-ins confirmed: {totals.confirmed}</p>
+        </section>
+        <Dialog open={audienceOpen} onOpenChange={setAudienceOpen}>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+            <DialogHeader><DialogTitle>Edit Club Audience</DialogTitle><DialogDescription>Select one or both genders and specify their divisions.</DialogDescription></DialogHeader>
+            <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); updateAudienceMut.mutate(); }}>
+              <ClubAudiencePicker men={men} women={women} onMenChange={setMen} onWomenChange={setWomen} />
+              <Button type="submit" disabled={updateAudienceMut.isPending}>Save Club Audience</Button>
+            </form>
+          </DialogContent>
+        </Dialog>
         <Tabs defaultValue="attendees" className="space-y-4">
           <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-flex">
             <TabsTrigger value="attendees" className="gap-1.5">
               <Users className="h-4 w-4" />
-              <span className="hidden sm:inline">Attendees</span> ({attendees.length})
+              <span className="hidden sm:inline">Attendees</span> ({visibleAttendees.length})
             </TabsTrigger>
             <TabsTrigger value="links" className="gap-1.5">
               <Link2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Links</span> ({links.length})
+              <span className="hidden sm:inline">Links</span> ({visibleLinks.length})
             </TabsTrigger>
             <TabsTrigger value="files" className="gap-1.5">
               <FileUp className="h-4 w-4" />
-              <span className="hidden sm:inline">Files</span> ({files.length})
+              <span className="hidden sm:inline">Files</span> ({visibleFiles.length})
             </TabsTrigger>
             <TabsTrigger value="forms" className="gap-1.5">
               <ClipboardList className="h-4 w-4" />
-              <span className="hidden sm:inline">Forms</span> ({forms.length})
+              <span className="hidden sm:inline">Forms</span> ({visibleForms.length})
             </TabsTrigger>
           </TabsList>
 
@@ -479,6 +534,7 @@ function SessionCommandCenter() {
                 </div>
               </CardHeader>
               <CardContent>
+                <div className="mb-3 space-y-1"><Label htmlFor="new-attendee-group">Attendee group (single or bulk entries)</Label><select id="new-attendee-group" className="w-full rounded-md border bg-background p-2 text-sm" value={attGroup ?? (session.audience_type === "employees" ? "employees" : "clubs")} onChange={(e) => setAttGroup(e.target.value as AttendeeGroup)}><option value="employees">Employees</option><option value="clubs">Club representatives</option></select></div>
                 {showBulk ? (
                   <form onSubmit={handleAddBulkAttendees} className="space-y-3">
                     <textarea
@@ -522,7 +578,7 @@ function SessionCommandCenter() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <CardTitle className="text-base">
-                      Attendance Roster ({confirmedCount}/{attendees.length} confirmed in-app)
+                      Attendance Roster ({confirmedCount}/{visibleAttendees.length} confirmed in-app)
                     </CardTitle>
                     <CardDescription>
                       Adjust anyone who left early or did not attend before exporting the PDF report.
@@ -531,13 +587,13 @@ function SessionCommandCenter() {
                 </div>
               </CardHeader>
               <CardContent>
-                {attendees.length === 0 ? (
+                {visibleAttendees.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted-foreground">
                     No attendees added yet. Add their name and email above to grant instant access.
                   </p>
                 ) : (
                   <div className="divide-y">
-                    {attendees.map((a) => {
+                    {visibleAttendees.map((a) => {
                       const magicUrl = `${origin}/attend?token=${a.access_token}`;
                       return (
                         <div
@@ -560,6 +616,7 @@ function SessionCommandCenter() {
                               )}
                             </div>
                             <p className="truncate text-xs text-muted-foreground">{a.email}</p>
+                            <select aria-label={`Group for ${a.full_name}`} className="rounded-md border bg-background p-1 text-xs" value={a.attendee_group} disabled={groupMut.isPending} onChange={(e) => groupMut.mutate({ attendeeId: a.id, attendeeGroup: e.target.value as AttendeeGroup })}><option value="employees">Employees</option><option value="clubs">Club representatives</option></select>
                             {a.access_revoked && <Badge variant="destructive">Access Terminated</Badge>}
                           </div>
 
@@ -689,7 +746,7 @@ function SessionCommandCenter() {
             </Card>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              {links.map((l) => {
+              {visibleLinks.map((l) => {
                 const recipient = l.recipient_ids;
                 return (
                 <Card key={l.id}>
@@ -794,7 +851,7 @@ function SessionCommandCenter() {
             </Card>
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {files.map((f) => (
+              {visibleFiles.map((f) => (
                 <Card key={f.id}>
                   <CardContent className="flex items-center justify-between gap-3 p-4">
                     <div className="flex min-w-0 items-center gap-3">
@@ -851,7 +908,7 @@ function SessionCommandCenter() {
               <FormBuilderDialog attendees={attendees} onCreate={(p) => createFormMut.mutate(p)} isPending={createFormMut.isPending} />
             </div>
 
-            {forms.length === 0 ? (
+            {visibleForms.length === 0 ? (
               <Card className="border-dashed py-10 text-center">
                 <CardContent className="text-sm text-muted-foreground">
                   No forms created yet. Click &ldquo;Build &amp; Send Form&rdquo; to push a form to attendees.
@@ -859,8 +916,8 @@ function SessionCommandCenter() {
               </Card>
             ) : (
               <div className="space-y-4">
-                {forms.map((form) => {
-                  const formResponses = responses.filter((r) => r.form_id === form.id);
+                {visibleForms.map((form) => {
+                  const formResponses = visibleResponses.filter((r) => r.form_id === form.id);
                   return (
                     <Card key={form.id}>
                       <CardHeader className="pb-3">

@@ -98,6 +98,7 @@ export type Database = {
           access_token: string
           attendance_note: string | null
           attendance_status: string
+          attendee_group: string
           created_at: string
           email: string
           full_name: string
@@ -112,6 +113,7 @@ export type Database = {
           access_token: string
           attendance_note?: string | null
           attendance_status?: string
+          attendee_group?: string
           created_at?: string
           email: string
           full_name: string
@@ -125,6 +127,7 @@ export type Database = {
           access_token?: string
           attendance_note?: string | null
           attendance_status?: string
+          attendee_group?: string
           created_at?: string
           email?: string
           full_name?: string
@@ -293,9 +296,11 @@ export type Database = {
           id: string
           join_code: string
           location: string | null
+          men_divisions: string[]
           session_date: string
           status: string
           title: string
+          women_divisions: string[]
         }
         ComputedFields: never
         Insert: {
@@ -305,9 +310,11 @@ export type Database = {
           id?: string
           join_code: string
           location?: string | null
+          men_divisions?: string[]
           session_date?: string
           status?: string
           title: string
+          women_divisions?: string[]
         }
         Update: {
           audience_type?: string
@@ -316,9 +323,11 @@ export type Database = {
           id?: string
           join_code?: string
           location?: string | null
+          men_divisions?: string[]
           session_date?: string
           status?: string
           title?: string
+          women_divisions?: string[]
         }
         Relationships: []
       }

@@ -1,0 +1,3 @@
+ALTER TABLE public.workshop_sessions ADD COLUMN men_divisions text[] NOT NULL DEFAULT '{}', ADD COLUMN women_divisions text[] NOT NULL DEFAULT '{}';
+COMMENT ON COLUMN public.workshop_sessions.men_divisions IS 'Selected men divisions for club workshops; empty means men not selected.';
+COMMENT ON COLUMN public.workshop_sessions.women_divisions IS 'Selected women divisions for club workshops; empty means women not selected.';
