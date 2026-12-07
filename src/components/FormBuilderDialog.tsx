@@ -102,7 +102,7 @@ export function FormBuilderDialog({
     }
     onCreate({
       title: title.trim(),
-      description: description.trim() || undefined,
+      ...(description.trim() ? { description: description.trim() } : {}),
       questions: cleaned,
     });
     setTitle("");

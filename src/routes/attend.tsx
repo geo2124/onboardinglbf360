@@ -616,7 +616,7 @@ function AttendeeFormCard({
                       onChange={(e) => handleFileSelect(q.id, e.target.files?.[0] ?? null)}
                     />
                   </label>
-                  {answers[q.id] && typeof answers[q.id] === "object" && "fileName" in (answers[q.id] as object) && (
+                  {Boolean(answers[q.id] && typeof answers[q.id] === "object" && "fileName" in (answers[q.id] as object)) && (
                     <p className="text-xs font-medium text-success">
                       Uploaded: {(answers[q.id] as FormUploadAnswer).fileName}
                     </p>

@@ -15,9 +15,9 @@ import vescioLight from "@/assets/vescio-light.png.asset.json";
 const ATTENDEE_TOKEN_KEY = "lbf360_attendee_token";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    code: typeof search["code"] === "string" ? search["code"] : "",
-    email: typeof search["email"] === "string" ? search["email"] : "",
+  validateSearch: (search: Record<string, unknown>): { code?: string; email?: string } => ({
+    ...(typeof search["code"] === "string" ? { code: search["code"] } : {}),
+    ...(typeof search["email"] === "string" ? { email: search["email"] } : {}),
   }),
   head: () => ({
     meta: [
@@ -43,8 +43,8 @@ function HomePage() {
   const navigate = useNavigate();
   const signInFn = useServerFn(attendeeSignInByEmail);
 
-  const [email, setEmail] = useState(search.email);
-  const [joinCode, setJoinCode] = useState(search.code);
+  const [email, setEmail] = useState(search.email ?? "");
+  const [joinCode, setJoinCode] = useState(search.code ?? "");
   const [loading, setLoading] = useState(false);
   const [savedToken, setSavedToken] = useState<string | null>(null);
   const [choices, setChoices] = useState<

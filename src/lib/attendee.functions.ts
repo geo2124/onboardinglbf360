@@ -233,7 +233,7 @@ export const submitAttendeeForm = createServerFn({ method: "POST" })
           form_id: data.formId,
           session_id: attendee.session_id,
           attendee_id: attendee.id,
-          answers: data.answers as unknown as Json,
+          answers: data.answers as unknown as NonNullable<Json>,
           submitted_at: new Date().toISOString(),
         },
         { onConflict: "form_id,attendee_id" },

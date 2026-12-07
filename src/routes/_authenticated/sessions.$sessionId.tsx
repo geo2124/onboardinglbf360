@@ -55,6 +55,7 @@ import {
   type AttendanceStatus,
   type AudienceType,
   type SharedFileType,
+  type FormQuestion,
   type FormUploadAnswer,
 } from "@/lib/workshop-types";
 import { buildAttendancePdf, deliverFile } from "@/lib/attendance-pdf";
@@ -184,7 +185,7 @@ function SessionCommandCenter() {
   });
 
   const createFormMut = useMutation({
-    mutationFn: (p: { title: string; description?: string; questions: Parameters<typeof createFormFn>[0]["data"]["questions"] }) =>
+    mutationFn: (p: { title: string; description?: string; questions: FormQuestion[] }) =>
       createFormFn({ data: { sessionId, ...p } }),
     onSuccess: () => {
       toast.success("Form sent to attendees");
@@ -505,7 +506,7 @@ function SessionCommandCenter() {
                                 updateAttMut.mutate({
                                   attendeeId: a.id,
                                   status: v as AttendanceStatus,
-                                  note: a.attendance_note ?? undefined,
+                                  ...(a.attendance_note ? { note: a.attendance_note } : {}),
                                 })
                               }
                             >

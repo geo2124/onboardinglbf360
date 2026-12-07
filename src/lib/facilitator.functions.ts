@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   FILE_SIZE_LIMITS,
   generateJoinCode,
+  type FormAnswerValue,
   type FormQuestion,
   type FormUploadAnswer,
 } from "./workshop-types";
@@ -148,8 +149,8 @@ export const getSessionDetail = createServerFn({ method: "GET" })
 
     const responsesWithUrls = await Promise.all(
       (responsesRes.data ?? []).map(async (r) => {
-        const rawAnswers = (r.answers ?? {}) as Record<string, unknown>;
-        const resolved: Record<string, unknown> = { ...rawAnswers };
+        const rawAnswers = (r.answers ?? {}) as Record<string, FormAnswerValue>;
+        const resolved: Record<string, FormAnswerValue> = { ...rawAnswers };
         for (const [k, v] of Object.entries(rawAnswers)) {
           if (v && typeof v === "object" && "storagePath" in v) {
             const upload = v as FormUploadAnswer;
@@ -365,7 +366,7 @@ export const createSessionForm = createServerFn({ method: "POST" })
         session_id: data.sessionId,
         title: data.title,
         description: data.description || null,
-        questions: data.questions as unknown as Json,
+        questions: data.questions as unknown as NonNullable<Json>,
         is_published: true,
       })
       .select()
