@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { FORM_UPLOAD_MAX_BYTES, type FormQuestion } from "./workshop-types";
+import { canReceiveMaterial, canDownloadMaterial } from "./material-recipients";
 import type { Json } from "@/integrations/supabase/types";
 
 export const attendeeSignInByEmail = createServerFn({ method: "POST" })
@@ -94,20 +95,22 @@ export const getAttendeeHub = createServerFn({ method: "GET" })
         .single(),
       supabaseAdmin
         .from("session_links")
-        .select("id, title, url, description, attendee_id, created_at")
+        .select("id, title, url, description, recipient_ids, created_at")
         .eq("session_id", attendee.session_id)
-        .or(`attendee_id.is.null,attendee_id.eq.${attendee.id}`)
+        .or(`recipient_ids.is.null,recipient_ids.cs.{${attendee.id}}`)
         .order("created_at", { ascending: false }),
       supabaseAdmin
         .from("session_files")
-        .select("id, title, file_type, storage_path, file_size_bytes, mime_type, created_at")
+        .select("id, title, file_type, storage_path, file_size_bytes, mime_type, recipient_ids, is_downloadable, created_at")
         .eq("session_id", attendee.session_id)
+        .or(`recipient_ids.is.null,recipient_ids.cs.{${attendee.id}}`)
         .order("created_at", { ascending: false }),
       supabaseAdmin
         .from("session_forms")
-        .select("id, title, description, questions, created_at")
+        .select("id, title, description, questions, recipient_ids, created_at")
         .eq("session_id", attendee.session_id)
         .eq("is_published", true)
+        .or(`recipient_ids.is.null,recipient_ids.cs.{${attendee.id}}`)
         .order("created_at", { ascending: false }),
       supabaseAdmin
         .from("form_responses")
@@ -122,7 +125,15 @@ export const getAttendeeHub = createServerFn({ method: "GET" })
         const { data: signed } = await supabaseAdmin.storage
           .from("workshop-files")
           .createSignedUrl(f.storage_path, 3600);
-        return { ...f, signedUrl: signed?.signedUrl ?? "" };
+        let downloadUrl = "";
+        if (canDownloadMaterial(f.is_downloadable, f.recipient_ids, attendee.id)) {
+          const filename = f.storage_path.split("/").pop() ?? "workshop-file";
+          const { data: download } = await supabaseAdmin.storage
+            .from("workshop-files")
+            .createSignedUrl(f.storage_path, 300, { download: filename });
+          downloadUrl = download?.signedUrl ?? "";
+        }
+        return { ...f, signedUrl: signed?.signedUrl ?? "", downloadUrl };
       }),
     );
 
@@ -193,6 +204,22 @@ export const createAttendeeUploadUrl = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!attendee) throw new Error("Invalid workshop pass.");
 
+    const { data: form, error: formError } = await supabaseAdmin
+      .from("session_forms")
+      .select("recipient_ids, questions")
+      .eq("id", data.formId)
+      .eq("session_id", attendee.session_id)
+      .eq("is_published", true)
+      .maybeSingle();
+    if (formError || !form || !canReceiveMaterial(form.recipient_ids, attendee.id)) {
+      throw new Error("This form is not available to you.");
+    }
+    const questions = (Array.isArray(form.questions) ? form.questions : []) as unknown as FormQuestion[];
+    if (!questions.some((q) => q.id === data.questionId && q.type === "upload")) {
+      throw new Error("This upload question is not available.");
+    }
+
+
     const safeName = data.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
     const storagePath = `${attendee.session_id}/form-uploads/${data.formId}/${attendee.id}/${Date.now()}-${safeName}`;
 
@@ -226,6 +253,18 @@ export const submitAttendeeForm = createServerFn({ method: "POST" })
       .eq("access_token", data.token)
       .maybeSingle();
     if (!attendee) throw new Error("Invalid workshop pass.");
+
+    const { data: form, error: formError } = await supabaseAdmin
+      .from("session_forms")
+      .select("recipient_ids, questions")
+      .eq("id", data.formId)
+      .eq("session_id", attendee.session_id)
+      .eq("is_published", true)
+      .maybeSingle();
+    if (formError || !form || !canReceiveMaterial(form.recipient_ids, attendee.id)) {
+      throw new Error("This form is not available to you.");
+    }
+
 
     const { data: saved, error } = await supabaseAdmin
       .from("form_responses")

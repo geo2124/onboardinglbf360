@@ -8,6 +8,7 @@ import {
   type FormQuestion,
   type FormUploadAnswer,
 } from "./workshop-types";
+import { recipientIdsSchema, validateMaterialRecipients } from "./material-recipients";
 import type { Json } from "@/integrations/supabase/types";
 
 function generateAccessToken(): string {
@@ -316,22 +317,17 @@ export const addSessionLink = createServerFn({ method: "POST" })
         title: z.string().trim().min(1).max(160),
         url: z.string().trim().url("Please enter a valid URL (including https://)"),
         description: z.string().trim().max(300).optional(),
-        attendeeId: z.string().uuid().optional(),
+        recipientIds: recipientIdsSchema,
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
-    if (data.attendeeId) {
-      const { data: target, error: targetErr } = await context.supabase
-        .from("session_attendees")
-        .select("id")
-        .eq("id", data.attendeeId)
-        .eq("session_id", data.sessionId)
-        .maybeSingle();
-      if (targetErr || !target) {
-        throw new Error("Selected attendee does not belong to this session.");
-      }
-    }
+    const { data: sessionAttendees, error: recipientsError } = await context.supabase
+      .from("session_attendees")
+      .select("id")
+      .eq("session_id", data.sessionId);
+    if (recipientsError) throw new Error(recipientsError.message);
+    const recipientIds = validateMaterialRecipients(data.recipientIds, (sessionAttendees ?? []).map((a) => a.id));
 
     const { data: created, error } = await context.supabase
       .from("session_links")
@@ -340,7 +336,7 @@ export const addSessionLink = createServerFn({ method: "POST" })
         title: data.title,
         url: data.url,
         description: data.description || null,
-        attendee_id: data.attendeeId ?? null,
+        recipient_ids: recipientIds,
       })
       .select()
       .single();
@@ -371,6 +367,8 @@ export const registerSessionFile = createServerFn({ method: "POST" })
         storagePath: z.string().min(1),
         fileSizeBytes: z.number().int().positive(),
         mimeType: z.string().min(1),
+        recipientIds: recipientIdsSchema,
+        isDownloadable: z.boolean().default(true),
       })
       .parse(input),
   )
@@ -379,6 +377,13 @@ export const registerSessionFile = createServerFn({ method: "POST" })
     if (data.fileSizeBytes > maxBytes) {
       throw new Error(`File exceeds maximum size for ${data.fileType}.`);
     }
+    const { data: sessionAttendees, error: recipientsError } = await context.supabase
+      .from("session_attendees")
+      .select("id")
+      .eq("session_id", data.sessionId);
+    if (recipientsError) throw new Error(recipientsError.message);
+    const recipientIds = validateMaterialRecipients(data.recipientIds, (sessionAttendees ?? []).map((a) => a.id));
+
     const { data: created, error } = await context.supabase
       .from("session_files")
       .insert({
@@ -389,6 +394,8 @@ export const registerSessionFile = createServerFn({ method: "POST" })
         public_url: data.storagePath,
         file_size_bytes: data.fileSizeBytes,
         mime_type: data.mimeType,
+        recipient_ids: recipientIds,
+        is_downloadable: data.isDownloadable,
       })
       .select()
       .single();
@@ -433,10 +440,18 @@ export const createSessionForm = createServerFn({ method: "POST" })
         title: z.string().trim().min(1).max(160),
         description: z.string().trim().max(400).optional(),
         questions: z.array(QuestionSchema).min(1, "Add at least one question"),
+        recipientIds: recipientIdsSchema,
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
+    const { data: sessionAttendees, error: recipientsError } = await context.supabase
+      .from("session_attendees")
+      .select("id")
+      .eq("session_id", data.sessionId);
+    if (recipientsError) throw new Error(recipientsError.message);
+    const recipientIds = validateMaterialRecipients(data.recipientIds, (sessionAttendees ?? []).map((a) => a.id));
+
     const { data: created, error } = await context.supabase
       .from("session_forms")
       .insert({
@@ -445,6 +460,7 @@ export const createSessionForm = createServerFn({ method: "POST" })
         description: data.description || null,
         questions: data.questions as unknown as NonNullable<Json>,
         is_published: true,
+        recipient_ids: recipientIds,
       })
       .select()
       .single();
@@ -461,5 +477,19 @@ export const deleteSessionForm = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.formId);
     if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const updateSessionFileDownload = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ fileId: z.string().uuid(), isDownloadable: z.boolean() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: updated, error } = await context.supabase
+      .from("session_files")
+      .update({ is_downloadable: data.isDownloadable })
+      .eq("id", data.fileId)
+      .select("id")
+      .single();
+    if (error || !updated) throw new Error("Could not update this file's download setting.");
     return { ok: true };
   });

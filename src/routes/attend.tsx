@@ -108,7 +108,7 @@ function AttendeeHubPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6">
         <div className="space-y-3 text-center">
-          <img src={lbfLogo.url} alt="LBF 360" className="mx-auto h-10 w-auto object-contain" />
+          <img src={lbfLogo.url} alt="LBF 360" className="mx-auto h-20 w-auto max-w-full object-contain sm:h-10" />
           <p className="text-sm text-muted-foreground">Loading your live workshop...</p>
         </div>
       </div>
@@ -142,8 +142,8 @@ function AttendeeHubPage() {
       {/* Sticky Mobile App Top Bar */}
       <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur">
         <div className="mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <img src={lbfLogo.url} alt="LBF 360" className="h-7 w-auto shrink-0 object-contain" />
+          <div className="flex min-w-0 flex-col items-start gap-2.5 sm:flex-row sm:items-center">
+            <img src={lbfLogo.url} alt="LBF 360" className="h-16 w-auto max-w-40 shrink-0 object-contain sm:h-7" />
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-navy">{session.title}</p>
               <p className="truncate text-xs text-muted-foreground">{attendee.full_name}</p>
@@ -239,7 +239,7 @@ function AttendeeHubPage() {
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2">
                       <p className="truncate font-semibold text-navy">{l.title}</p>
-                      {l.attendee_id && (
+                      {l.recipient_ids !== null && (
                         <Badge variant="secondary" className="shrink-0 text-[10px]">
                           Personal
                         </Badge>
@@ -290,12 +290,17 @@ function AttendeeHubPage() {
                       {f.signedUrl && (
                         <Button asChild size="sm" variant="outline" className="shrink-0">
                           <a href={f.signedUrl} target="_blank" rel="noreferrer">
-                            <Download className="mr-1.5 h-4 w-4" />
+                            <ExternalLink className="mr-1.5 h-4 w-4" />
                             Open
                           </a>
                         </Button>
                       )}
                     </div>
+                    {f.is_downloadable && f.downloadUrl ? (
+                      <Button asChild size="sm" variant="outline">
+                        <a href={f.downloadUrl}><Download className="mr-1.5 h-4 w-4" />Download</a>
+                      </Button>
+                    ) : <Badge variant="outline">View-only</Badge>}
 
                     {f.file_type === "photo" && f.signedUrl && (
                       <img
@@ -306,7 +311,7 @@ function AttendeeHubPage() {
                     )}
 
                     {f.file_type === "video" && f.signedUrl && (
-                      <video controls playsInline className="max-h-72 w-full rounded-lg bg-black" src={f.signedUrl} />
+                      <video controls playsInline controlsList={f.is_downloadable ? undefined : "nodownload"} className="max-h-72 w-full rounded-lg bg-black" src={f.signedUrl} />
                     )}
                   </CardContent>
                 </Card>

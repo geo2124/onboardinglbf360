@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Workshop materials
+- Use nullable `recipient_ids` for links, files, and forms: null means broadcast; nonempty arrays mean selected recipients. Validate session membership before writes and filter attendee reads before signing URLs to avoid exposing other attendees' materials.
+- Check form publication, session membership, and recipient authorization for both responses and upload URL creation, so hidden forms cannot be accessed directly.
+- Use `is_downloadable` to control file download affordances; generate attachment signed URLs only for authorized downloadable files. View-only controls are not DRM.
+- Share recipient UI and authorization helpers across material types to keep single, multiple, and broadcast delivery consistent.

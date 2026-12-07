@@ -143,6 +143,7 @@ export type Database = {
           file_size_bytes: number
           file_type: string
           id: string
+          is_downloadable: boolean
           mime_type: string
           public_url: string
           recipient_ids: string[] | null
@@ -156,6 +157,7 @@ export type Database = {
           file_size_bytes: number
           file_type: string
           id?: string
+          is_downloadable?: boolean
           mime_type: string
           public_url: string
           recipient_ids?: string[] | null
@@ -168,6 +170,7 @@ export type Database = {
           file_size_bytes?: number
           file_type?: string
           id?: string
+          is_downloadable?: boolean
           mime_type?: string
           public_url?: string
           recipient_ids?: string[] | null

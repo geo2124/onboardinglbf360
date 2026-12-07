@@ -1,0 +1,1 @@
+ALTER TABLE public.session_files ADD COLUMN is_downloadable boolean NOT NULL DEFAULT true;

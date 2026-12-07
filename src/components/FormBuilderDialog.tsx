@@ -1,3 +1,4 @@
+import { RecipientPicker, type RecipientAttendee } from "@/components/RecipientPicker";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -49,10 +50,13 @@ function makeQuestion(): FormQuestion {
 export function FormBuilderDialog({
   onCreate,
   isPending,
+  attendees,
 }: {
-  onCreate: (payload: { title: string; description?: string; questions: FormQuestion[] }) => void;
+  attendees: RecipientAttendee[];
+  onCreate: (payload: { title: string; description?: string; questions: FormQuestion[]; recipientIds: string[] | null }) => void;
   isPending: boolean;
 }) {
+  const [recipientIds, setRecipientIds] = useState<string[] | null>(null);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -70,6 +74,10 @@ export function FormBuilderDialog({
     e.preventDefault();
     if (!title.trim()) {
       toast.error("Please enter a form title.");
+      return;
+    }
+    if (recipientIds !== null && !recipientIds.length) {
+      toast.error("Select at least one attendee.");
       return;
     }
     const cleaned: FormQuestion[] = [];
@@ -104,7 +112,9 @@ export function FormBuilderDialog({
       title: title.trim(),
       ...(description.trim() ? { description: description.trim() } : {}),
       questions: cleaned,
+      recipientIds,
     });
+    setRecipientIds(null);
     setTitle("");
     setDescription("");
     setQuestions([makeQuestion()]);
@@ -123,10 +133,11 @@ export function FormBuilderDialog({
         <DialogHeader>
           <DialogTitle>Build Workshop Form</DialogTitle>
           <DialogDescription>
-            Add questions of any type — it will immediately appear in every attendee&apos;s app.
+            Add questions and choose who receives this form in their workshop app.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
+          <RecipientPicker attendees={attendees} value={recipientIds} onChange={setRecipientIds} />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="form-title">Form Title</Label>
@@ -255,7 +266,7 @@ export function FormBuilderDialog({
               <Plus className="mr-1.5 h-4 w-4" />
               Add Question
             </Button>
-            <Button type="submit" disabled={isPending} className="font-semibold">
+            <Button type="submit" disabled={isPending || (recipientIds !== null && !recipientIds.length)} className="font-semibold">
               {isPending ? "Publishing..." : "Publish Form to Attendees"}
             </Button>
           </div>

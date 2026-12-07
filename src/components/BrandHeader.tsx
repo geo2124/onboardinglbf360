@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import lbfLogo from "@/assets/lbf360-logo.png.asset.json";
 import vescioLight from "@/assets/vescio-light.png.asset.json";
 
-export function BrandHeader({ compact = false }: { compact?: boolean }) {
+export function BrandHeader({ compact = false, attendeePortal = false }: { compact?: boolean; attendeePortal?: boolean }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -30,7 +30,7 @@ export function BrandHeader({ compact = false }: { compact?: boolean }) {
     <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
       <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 sm:flex sm:justify-between">
         <Link to="/" className="flex min-w-0 items-center gap-3">
-          <img src={lbfLogo.url} alt="LBF 360" className="h-8 w-auto shrink-0 object-contain sm:h-9" />
+          <img src={lbfLogo.url} alt="LBF 360" className={`${attendeePortal ? "h-16" : "h-8"} w-auto shrink-0 object-contain sm:h-9`} />
           {!compact && (
             <>
               <span className="hidden h-5 w-px bg-border sm:inline-block" />

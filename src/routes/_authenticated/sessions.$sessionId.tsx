@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandHeader } from "@/components/BrandHeader";
+import { RecipientPicker } from "@/components/RecipientPicker";
+import { recipientLabel } from "@/lib/material-recipients";
 import { FormBuilderDialog } from "@/components/FormBuilderDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +50,7 @@ import {
   deleteSessionFile,
   createSessionForm,
   deleteSessionForm,
+  updateSessionFileDownload,
 } from "@/lib/facilitator.functions";
 import {
   validateSharedFile,
@@ -88,6 +91,7 @@ function SessionCommandCenter() {
   const delFileFn = useServerFn(deleteSessionFile);
   const createFormFn = useServerFn(createSessionForm);
   const delFormFn = useServerFn(deleteSessionForm);
+  const updateFileDownloadFn = useServerFn(updateSessionFileDownload);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["session-detail", sessionId],
@@ -105,18 +109,22 @@ function SessionCommandCenter() {
   const [linkTitle, setLinkTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [linkDesc, setLinkDesc] = useState("");
-  const [linkTarget, setLinkTarget] = useState<string>("all");
+  const [linkTarget, setLinkTarget] = useState<string[] | null>(null);
 
   // File upload state
   const [fileTitle, setFileTitle] = useState("");
   const [fileType, setFileType] = useState<SharedFileType>("pdf");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [fileTarget, setFileTarget] = useState<string[] | null>(null);
+  const [fileDownloadable, setFileDownloadable] = useState(true);
 
   // PDF export state
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["session-detail", sessionId] });
+
+  const regFileMut = useMutation({ mutationFn: regFileFn });
 
   const addAttMut = useMutation({
     mutationFn: (list: Array<{ fullName: string; email: string }>) =>
@@ -157,15 +165,15 @@ function SessionCommandCenter() {
           title: linkTitle.trim(),
           url: linkUrl.trim(),
           description: linkDesc.trim() || undefined,
-          ...(linkTarget !== "all" ? { attendeeId: linkTarget } : {}),
+          recipientIds: linkTarget,
         },
       }),
     onSuccess: () => {
-      toast.success(linkTarget === "all" ? "Link pushed to all attendees" : "Unique link pushed to attendee");
+      toast.success(linkTarget === null ? "Link pushed to all attendees" : `Link pushed to ${linkTarget.length} selected attendee(s)`);
       setLinkTitle("");
       setLinkUrl("");
       setLinkDesc("");
-      setLinkTarget("all");
+      setLinkTarget(null);
       invalidate();
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Could not push link"),
@@ -187,8 +195,14 @@ function SessionCommandCenter() {
     },
   });
 
+  const updateFileDownloadMut = useMutation({
+    mutationFn: (p: { fileId: string; isDownloadable: boolean }) => updateFileDownloadFn({ data: p }),
+    onSuccess: () => { toast.success("File download setting updated"); invalidate(); },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not change download setting"),
+  });
+
   const createFormMut = useMutation({
-    mutationFn: (p: { title: string; description?: string; questions: FormQuestion[] }) =>
+    mutationFn: (p: { title: string; description?: string; questions: FormQuestion[]; recipientIds: string[] | null }) =>
       createFormFn({ data: { sessionId, ...p } }),
     onSuccess: () => {
       toast.success("Form sent to attendees");
@@ -240,6 +254,10 @@ function SessionCommandCenter() {
       toast.error("Please choose a file first.");
       return;
     }
+    if (fileTarget !== null && !fileTarget.length) {
+      toast.error("Select at least one attendee.");
+      return;
+    }
     const errMsg = validateSharedFile(selectedFile, fileType);
     if (errMsg) {
       toast.error(errMsg);
@@ -257,7 +275,7 @@ function SessionCommandCenter() {
         .upload(storagePath, selectedFile, { contentType: selectedFile.type, upsert: false });
       if (upErr) throw upErr;
 
-      await regFileFn({
+      await regFileMut.mutateAsync({
         data: {
           sessionId,
           title: fileTitle.trim() || selectedFile.name,
@@ -265,11 +283,14 @@ function SessionCommandCenter() {
           storagePath,
           fileSizeBytes: selectedFile.size,
           mimeType: selectedFile.type,
+          recipientIds: fileTarget,
+          isDownloadable: fileDownloadable,
         },
       });
       toast.success("File sent to attendees");
       setFileTitle("");
       setSelectedFile(null);
+      setFileTarget(null);
       invalidate();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -578,7 +599,7 @@ function SessionCommandCenter() {
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Push a Link to Attendees</CardTitle>
                 <CardDescription>
-                  Send a link to everyone in the session or push a unique link to one specific attendee.
+                  Send a link to everyone, one attendee, or several selected attendees.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -590,20 +611,7 @@ function SessionCommandCenter() {
                   className="grid gap-3 sm:grid-cols-2"
                 >
                   <div className="space-y-1 sm:col-span-2">
-                    <Label htmlFor="link-recipient">Recipient</Label>
-                    <Select value={linkTarget} onValueChange={setLinkTarget}>
-                      <SelectTrigger id="link-recipient">
-                        <SelectValue placeholder="Choose recipient" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All attendees ({attendees.length})</SelectItem>
-                        {attendees.map((a) => (
-                          <SelectItem key={a.id} value={a.id}>
-                            {a.full_name} ({a.email})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <RecipientPicker attendees={attendees} value={linkTarget} onChange={setLinkTarget} />
                   </div>
                   <Input
                     placeholder="Link title (e.g. LBF 360 Sandbox Portal)"
@@ -625,9 +633,9 @@ function SessionCommandCenter() {
                     onChange={(e) => setLinkDesc(e.target.value)}
                   />
                   <div className="sm:col-span-2">
-                    <Button type="submit" size="sm" disabled={addLinkMut.isPending} className="font-semibold">
+                    <Button type="submit" size="sm" disabled={addLinkMut.isPending || (linkTarget !== null && !linkTarget.length)} className="font-semibold">
                       <Link2 className="mr-1.5 h-4 w-4" />
-                      {linkTarget === "all" ? "Push to All Attendees" : "Push to Selected Attendee"}
+                      {linkTarget === null ? "Push to All Attendees" : `Push to Selected Attendees (${linkTarget.length})`}
                     </Button>
                   </div>
                 </form>
@@ -636,13 +644,13 @@ function SessionCommandCenter() {
 
             <div className="grid gap-3 sm:grid-cols-2">
               {links.map((l) => {
-                const recipient = l.attendee_id ? attendees.find((a) => a.id === l.attendee_id) : null;
+                const recipient = l.recipient_ids;
                 return (
                 <Card key={l.id}>
                   <CardContent className="flex items-start justify-between gap-3 p-4">
                     <div className="min-w-0 space-y-1">
                       <Badge variant={recipient ? "secondary" : "outline"} className="text-[11px]">
-                        {recipient ? `Only: ${recipient.full_name}` : "All attendees"}
+                        {recipientLabel(recipient, attendees)}
                       </Badge>
                       <a
                         href={l.url}
@@ -680,6 +688,14 @@ function SessionCommandCenter() {
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleUploadFile} className="grid gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-3">
+                    <RecipientPicker attendees={attendees} value={fileTarget} onChange={setFileTarget} />
+                  </div>
+                  <label className="flex items-center gap-2 text-sm sm:col-span-3">
+                    <input type="checkbox" checked={fileDownloadable} onChange={(e) => setFileDownloadable(e.target.checked)} />
+                    Allow attendees to download this file
+                  </label>
+                  <p className="text-xs text-muted-foreground sm:col-span-3">View-only hides the download button. It cannot prevent saving viewed content or screen captures.</p>
                   <div className="space-y-1">
                     <Label className="text-xs">File Type</Label>
                     <Select
@@ -722,7 +738,7 @@ function SessionCommandCenter() {
                     />
                   </div>
                   <div className="sm:col-span-3">
-                    <Button type="submit" size="sm" disabled={uploadingFile || !selectedFile} className="font-semibold">
+                    <Button type="submit" size="sm" disabled={uploadingFile || !selectedFile || (fileTarget !== null && !fileTarget.length)} className="font-semibold">
                       <FileUp className="mr-1.5 h-4 w-4" />
                       {uploadingFile ? "Uploading..." : "Send File to Attendees"}
                     </Button>
@@ -747,6 +763,11 @@ function SessionCommandCenter() {
                       </div>
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-sm text-foreground">{f.title}</p>
+                        <p className="break-words text-xs text-muted-foreground">{recipientLabel(f.recipient_ids, attendees)}</p>
+                        <label className="mt-1 flex items-center gap-2 text-xs">
+                          <input type="checkbox" aria-label={`Allow download of ${f.title}`} checked={f.is_downloadable} disabled={updateFileDownloadMut.isPending} onChange={(e) => updateFileDownloadMut.mutate({ fileId: f.id, isDownloadable: e.target.checked })} />
+                          {f.is_downloadable ? "Downloads allowed" : "View-only"}
+                        </label>
                         <p className="text-xs text-muted-foreground">
                           {f.file_type.toUpperCase()} • {formatFileSize(f.file_size_bytes)}
                         </p>
@@ -781,7 +802,7 @@ function SessionCommandCenter() {
               <p className="text-sm text-muted-foreground">
                 Build forms and collect structured answers &amp; file uploads from attendees.
               </p>
-              <FormBuilderDialog onCreate={(p) => createFormMut.mutate(p)} isPending={createFormMut.isPending} />
+              <FormBuilderDialog attendees={attendees} onCreate={(p) => createFormMut.mutate(p)} isPending={createFormMut.isPending} />
             </div>
 
             {forms.length === 0 ? (
@@ -800,6 +821,7 @@ function SessionCommandCenter() {
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <CardTitle className="text-base text-navy">{form.title}</CardTitle>
+                            <p className="break-words text-xs text-muted-foreground">{recipientLabel(form.recipient_ids, attendees)}</p>
                             <CardDescription>
                               {form.description ? `${form.description} • ` : ""}
                               {form.questions.length} question(s) • {formResponses.length} response(s)

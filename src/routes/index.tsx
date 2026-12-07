@@ -89,7 +89,7 @@ function HomePage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <BrandHeader />
+      <BrandHeader attendeePortal />
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-8 sm:py-12">
         <div className="grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
@@ -109,7 +109,7 @@ function HomePage() {
             </p>
 
             <div className="flex flex-wrap items-center gap-4 pt-2">
-              <img src={lbfLogo.url} alt="LBF 360 Logo" className="h-10 w-auto object-contain" />
+              <img src={lbfLogo.url} alt="LBF 360 Logo" className="h-16 w-auto max-w-full object-contain sm:h-10" />
               <span className="h-6 w-px bg-border" />
               <img src={vescioLight.url} alt="Vescio Sports Logo" className="h-9 w-auto object-contain" />
             </div>
