@@ -94,8 +94,9 @@ export const getAttendeeHub = createServerFn({ method: "GET" })
         .single(),
       supabaseAdmin
         .from("session_links")
-        .select("id, title, url, description, created_at")
+        .select("id, title, url, description, attendee_id, created_at")
         .eq("session_id", attendee.session_id)
+        .or(`attendee_id.is.null,attendee_id.eq.${attendee.id}`)
         .order("created_at", { ascending: false }),
       supabaseAdmin
         .from("session_files")

@@ -29,6 +29,13 @@
       "when": 1796614693171,
       "tag": "0003_create_facilitator_allowlist",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796614999932,
+      "tag": "0004_add_attendee_id_to_session_links",
+      "breakpoints": true
     }
   ]
 }

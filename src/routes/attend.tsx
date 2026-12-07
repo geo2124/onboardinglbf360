@@ -237,7 +237,14 @@ function AttendeeHubPage() {
                   className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 shadow-sm transition-colors hover:border-primary"
                 >
                   <div className="min-w-0 space-y-0.5">
-                    <p className="truncate font-semibold text-navy">{l.title}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="truncate font-semibold text-navy">{l.title}</p>
+                      {l.attendee_id && (
+                        <Badge variant="secondary" className="shrink-0 text-[10px]">
+                          Personal
+                        </Badge>
+                      )}
+                    </div>
                     {l.description && <p className="text-xs text-muted-foreground">{l.description}</p>}
                     <p className="truncate text-xs text-vescio">{l.url}</p>
                   </div>

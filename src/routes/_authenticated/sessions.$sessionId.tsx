@@ -105,6 +105,7 @@ function SessionCommandCenter() {
   const [linkTitle, setLinkTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [linkDesc, setLinkDesc] = useState("");
+  const [linkTarget, setLinkTarget] = useState<string>("all");
 
   // File upload state
   const [fileTitle, setFileTitle] = useState("");
@@ -156,13 +157,15 @@ function SessionCommandCenter() {
           title: linkTitle.trim(),
           url: linkUrl.trim(),
           description: linkDesc.trim() || undefined,
+          ...(linkTarget !== "all" ? { attendeeId: linkTarget } : {}),
         },
       }),
     onSuccess: () => {
-      toast.success("Link pushed to attendees");
+      toast.success(linkTarget === "all" ? "Link pushed to all attendees" : "Unique link pushed to attendee");
       setLinkTitle("");
       setLinkUrl("");
       setLinkDesc("");
+      setLinkTarget("all");
       invalidate();
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Could not push link"),
@@ -574,7 +577,9 @@ function SessionCommandCenter() {
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Push a Link to Attendees</CardTitle>
-                <CardDescription>Links appear immediately in every attendee&apos;s Links tab.</CardDescription>
+                <CardDescription>
+                  Send a link to everyone in the session or push a unique link to one specific attendee.
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 <form
@@ -584,6 +589,22 @@ function SessionCommandCenter() {
                   }}
                   className="grid gap-3 sm:grid-cols-2"
                 >
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label htmlFor="link-recipient">Recipient</Label>
+                    <Select value={linkTarget} onValueChange={setLinkTarget}>
+                      <SelectTrigger id="link-recipient">
+                        <SelectValue placeholder="Choose recipient" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All attendees ({attendees.length})</SelectItem>
+                        {attendees.map((a) => (
+                          <SelectItem key={a.id} value={a.id}>
+                            {a.full_name} ({a.email})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <Input
                     placeholder="Link title (e.g. LBF 360 Sandbox Portal)"
                     required
@@ -606,7 +627,7 @@ function SessionCommandCenter() {
                   <div className="sm:col-span-2">
                     <Button type="submit" size="sm" disabled={addLinkMut.isPending} className="font-semibold">
                       <Link2 className="mr-1.5 h-4 w-4" />
-                      Push Link Now
+                      {linkTarget === "all" ? "Push to All Attendees" : "Push to Selected Attendee"}
                     </Button>
                   </div>
                 </form>
@@ -614,10 +635,15 @@ function SessionCommandCenter() {
             </Card>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              {links.map((l) => (
+              {links.map((l) => {
+                const recipient = l.attendee_id ? attendees.find((a) => a.id === l.attendee_id) : null;
+                return (
                 <Card key={l.id}>
                   <CardContent className="flex items-start justify-between gap-3 p-4">
                     <div className="min-w-0 space-y-1">
+                      <Badge variant={recipient ? "secondary" : "outline"} className="text-[11px]">
+                        {recipient ? `Only: ${recipient.full_name}` : "All attendees"}
+                      </Badge>
                       <a
                         href={l.url}
                         target="_blank"
@@ -640,7 +666,8 @@ function SessionCommandCenter() {
                     </Button>
                   </CardContent>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           </TabsContent>
 

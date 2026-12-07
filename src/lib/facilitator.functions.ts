@@ -316,10 +316,23 @@ export const addSessionLink = createServerFn({ method: "POST" })
         title: z.string().trim().min(1).max(160),
         url: z.string().trim().url("Please enter a valid URL (including https://)"),
         description: z.string().trim().max(300).optional(),
+        attendeeId: z.string().uuid().optional(),
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
+    if (data.attendeeId) {
+      const { data: target, error: targetErr } = await context.supabase
+        .from("session_attendees")
+        .select("id")
+        .eq("id", data.attendeeId)
+        .eq("session_id", data.sessionId)
+        .maybeSingle();
+      if (targetErr || !target) {
+        throw new Error("Selected attendee does not belong to this session.");
+      }
+    }
+
     const { data: created, error } = await context.supabase
       .from("session_links")
       .insert({
@@ -327,6 +340,7 @@ export const addSessionLink = createServerFn({ method: "POST" })
         title: data.title,
         url: data.url,
         description: data.description || null,
+        attendee_id: data.attendeeId ?? null,
       })
       .select()
       .single();

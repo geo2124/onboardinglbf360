@@ -223,6 +223,7 @@ export type Database = {
       }
       session_links: {
         Row: {
+          attendee_id: string | null
           created_at: string
           description: string | null
           id: string
@@ -232,6 +233,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          attendee_id?: string | null
           created_at?: string
           description?: string | null
           id?: string
@@ -240,6 +242,7 @@ export type Database = {
           url: string
         }
         Update: {
+          attendee_id?: string | null
           created_at?: string
           description?: string | null
           id?: string
@@ -248,6 +251,13 @@ export type Database = {
           url?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "session_links_attendee_id_fkey"
+            columns: ["attendee_id"]
+            isOneToOne: false
+            referencedRelation: "session_attendees"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "session_links_session_id_fkey"
             columns: ["session_id"]
