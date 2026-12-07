@@ -1,0 +1,847 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  ArrowLeft,
+  Users,
+  Building2,
+  Copy,
+  FileDown,
+  Link2,
+  FileUp,
+  ClipboardList,
+  Trash2,
+  ExternalLink,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  UserPlus,
+} from "lucide-react";
+import { toast } from "sonner";
+import { BrandHeader } from "@/components/BrandHeader";
+import { FormBuilderDialog } from "@/components/FormBuilderDialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  getSessionDetail,
+  addAttendees,
+  removeAttendee,
+  updateAttendance,
+  addSessionLink,
+  deleteSessionLink,
+  registerSessionFile,
+  deleteSessionFile,
+  createSessionForm,
+  deleteSessionForm,
+} from "@/lib/facilitator.functions";
+import {
+  validateSharedFile,
+  formatFileSize,
+  type AttendanceStatus,
+  type AudienceType,
+  type SharedFileType,
+  type FormUploadAnswer,
+} from "@/lib/workshop-types";
+import { buildAttendancePdf, deliverFile } from "@/lib/attendance-pdf";
+
+export const Route = createFileRoute("/_authenticated/sessions/$sessionId")({
+  head: () => ({
+    meta: [
+      { title: "Workshop Command Center — LBF 360" },
+      { name: "description", content: "Manage attendees, push links & files, build forms, and export attendance PDF." },
+      { property: "og:title", content: "Workshop Command Center — LBF 360" },
+      { property: "og:description", content: "Manage attendees, push links & files, build forms, and export attendance PDF." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: SessionCommandCenter,
+});
+
+function SessionCommandCenter() {
+  const { sessionId } = Route.useParams();
+  const queryClient = useQueryClient();
+
+  const detailFn = useServerFn(getSessionDetail);
+  const addAttendeesFn = useServerFn(addAttendees);
+  const removeAttendeeFn = useServerFn(removeAttendee);
+  const updateAttFn = useServerFn(updateAttendance);
+  const addLinkFn = useServerFn(addSessionLink);
+  const delLinkFn = useServerFn(deleteSessionLink);
+  const regFileFn = useServerFn(registerSessionFile);
+  const delFileFn = useServerFn(deleteSessionFile);
+  const createFormFn = useServerFn(createSessionForm);
+  const delFormFn = useServerFn(deleteSessionForm);
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["session-detail", sessionId],
+    queryFn: () => detailFn({ data: { sessionId } }),
+    refetchInterval: 15_000,
+  });
+
+  // Attendee form state
+  const [attName, setAttName] = useState("");
+  const [attEmail, setAttEmail] = useState("");
+  const [bulkText, setBulkText] = useState("");
+  const [showBulk, setShowBulk] = useState(false);
+
+  // Link form state
+  const [linkTitle, setLinkTitle] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkDesc, setLinkDesc] = useState("");
+
+  // File upload state
+  const [fileTitle, setFileTitle] = useState("");
+  const [fileType, setFileType] = useState<SharedFileType>("pdf");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+
+  // PDF export state
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["session-detail", sessionId] });
+
+  const addAttMut = useMutation({
+    mutationFn: (list: Array<{ fullName: string; email: string }>) =>
+      addAttendeesFn({ data: { sessionId, attendees: list } }),
+    onSuccess: () => {
+      toast.success("Attendee access granted");
+      setAttName("");
+      setAttEmail("");
+      setBulkText("");
+      setShowBulk(false);
+      invalidate();
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not add attendee"),
+  });
+
+  const removeAttMut = useMutation({
+    mutationFn: (attendeeId: string) => removeAttendeeFn({ data: { attendeeId } }),
+    onSuccess: () => {
+      toast.success("Attendee removed");
+      invalidate();
+    },
+  });
+
+  const updateAttMut = useMutation({
+    mutationFn: (p: { attendeeId: string; status: AttendanceStatus; note?: string }) => updateAttFn({ data: p }),
+    onSuccess: () => {
+      toast.success("Attendance updated");
+      invalidate();
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not update attendance"),
+  });
+
+  const addLinkMut = useMutation({
+    mutationFn: () =>
+      addLinkFn({
+        data: {
+          sessionId,
+          title: linkTitle.trim(),
+          url: linkUrl.trim(),
+          description: linkDesc.trim() || undefined,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Link pushed to attendees");
+      setLinkTitle("");
+      setLinkUrl("");
+      setLinkDesc("");
+      invalidate();
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not push link"),
+  });
+
+  const delLinkMut = useMutation({
+    mutationFn: (linkId: string) => delLinkFn({ data: { linkId } }),
+    onSuccess: () => {
+      toast.success("Link removed");
+      invalidate();
+    },
+  });
+
+  const delFileMut = useMutation({
+    mutationFn: (p: { fileId: string; storagePath: string }) => delFileFn({ data: p }),
+    onSuccess: () => {
+      toast.success("File deleted");
+      invalidate();
+    },
+  });
+
+  const createFormMut = useMutation({
+    mutationFn: (p: { title: string; description?: string; questions: Parameters<typeof createFormFn>[0]["data"]["questions"] }) =>
+      createFormFn({ data: { sessionId, ...p } }),
+    onSuccess: () => {
+      toast.success("Form sent to attendees");
+      invalidate();
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not publish form"),
+  });
+
+  const delFormMut = useMutation({
+    mutationFn: (formId: string) => delFormFn({ data: { formId } }),
+    onSuccess: () => {
+      toast.success("Form deleted");
+      invalidate();
+    },
+  });
+
+  function handleAddSingleAttendee(e: React.FormEvent) {
+    e.preventDefault();
+    if (!attName.trim() || !attEmail.trim()) return;
+    addAttMut.mutate([{ fullName: attName.trim(), email: attEmail.trim() }]);
+  }
+
+  function handleAddBulkAttendees(e: React.FormEvent) {
+    e.preventDefault();
+    const lines = bulkText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const parsed: Array<{ fullName: string; email: string }> = [];
+    for (const line of lines) {
+      const parts = line.split(/[,\t;]+/).map((p) => p.trim());
+      if (parts.length >= 2 && parts[1]?.includes("@")) {
+        parsed.push({ fullName: parts[0]!, email: parts[1]! });
+      } else if (parts.length === 1 && parts[0]?.includes("@")) {
+        const email = parts[0]!;
+        parsed.push({ fullName: email.split("@")[0] ?? email, email });
+      }
+    }
+    if (parsed.length === 0) {
+      toast.error("Enter one attendee per line as: Full Name, email@domain.com");
+      return;
+    }
+    addAttMut.mutate(parsed);
+  }
+
+  async function handleUploadFile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedFile) {
+      toast.error("Please choose a file first.");
+      return;
+    }
+    const errMsg = validateSharedFile(selectedFile, fileType);
+    if (errMsg) {
+      toast.error(errMsg);
+      return;
+    }
+    setUploadingFile(true);
+    try {
+      const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = `${sessionId}/shared/${Date.now()}-${safeName}`;
+      const { error: upErr } = await supabase.storage
+        .from("workshop-files")
+        .upload(storagePath, selectedFile, { contentType: selectedFile.type, upsert: false });
+      if (upErr) throw upErr;
+
+      await regFileFn({
+        data: {
+          sessionId,
+          title: fileTitle.trim() || selectedFile.name,
+          fileType,
+          storagePath,
+          fileSizeBytes: selectedFile.size,
+          mimeType: selectedFile.type,
+        },
+      });
+      toast.success("File sent to attendees");
+      setFileTitle("");
+      setSelectedFile(null);
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploadingFile(false);
+    }
+  }
+
+  async function handleExportPdf() {
+    if (!data) return;
+    setExportingPdf(true);
+    try {
+      const blob = await buildAttendancePdf(
+        {
+          title: data.session.title,
+          audience_type: data.session.audience_type as AudienceType,
+          session_date: data.session.session_date,
+          location: data.session.location,
+          join_code: data.session.join_code,
+        },
+        data.attendees,
+      );
+      const slug = data.session.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+      await deliverFile(blob, `LBF360-Attendance-${slug}-${data.session.session_date}.pdf`);
+      toast.success("Attendance PDF downloaded");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not generate PDF");
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
+  function copyText(text: string, label: string) {
+    navigator.clipboard.writeText(text);
+    toast.success(`${label} copied`);
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <BrandHeader />
+        <main className="mx-auto max-w-6xl p-4 sm:p-8">
+          <div className="h-40 animate-pulse rounded-xl border bg-card" />
+        </main>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="min-h-screen bg-background">
+        <BrandHeader />
+        <main className="mx-auto max-w-xl p-6 text-center">
+          <p className="text-lg font-semibold text-destructive">Could not load this workshop session.</p>
+          <Button asChild className="mt-4" variant="outline">
+            <Link to="/workshops">Back to Workshops</Link>
+          </Button>
+        </main>
+      </div>
+    );
+  }
+
+  const { session, attendees, links, files, forms, responses } = data;
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const sessionJoinUrl = `${origin}/?code=${session.join_code}`;
+  const confirmedCount = attendees.filter((a) => a.presence_confirmed).length;
+
+  return (
+    <div className="min-h-screen bg-background pb-12">
+      <BrandHeader />
+
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-5 sm:py-7">
+        <div className="space-y-3">
+          <Link
+            to="/workshops"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            All Workshops
+          </Link>
+
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 rounded-xl border bg-card p-4 shadow-sm sm:flex sm:items-center sm:justify-between sm:p-5">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={session.audience_type === "employees" ? "default" : "secondary"} className="gap-1">
+                  {session.audience_type === "employees" ? (
+                    <Building2 className="h-3 w-3" />
+                  ) : (
+                    <Users className="h-3 w-3" />
+                  )}
+                  {session.audience_type === "employees" ? "Federation Employees" : "Basketball Clubs"}
+                </Badge>
+                <span className="rounded bg-navy px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-navy-foreground">
+                  CODE: {session.join_code}
+                </span>
+                <span className="text-xs text-muted-foreground">{session.session_date}</span>
+              </div>
+              <h1 className="truncate font-[family-name:var(--font-display)] text-2xl font-extrabold uppercase tracking-tight text-navy sm:text-3xl">
+                {session.title}
+              </h1>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => copyText(sessionJoinUrl, "Session join link")}>
+                <Copy className="mr-1.5 h-4 w-4" />
+                Copy Join Link
+              </Button>
+              <Button size="sm" onClick={handleExportPdf} disabled={exportingPdf} className="font-semibold">
+                <FileDown className="mr-1.5 h-4 w-4" />
+                {exportingPdf ? "Building PDF..." : "Export Attendance PDF"}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <Tabs defaultValue="attendees" className="space-y-4">
+          <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-flex">
+            <TabsTrigger value="attendees" className="gap-1.5">
+              <Users className="h-4 w-4" />
+              <span className="hidden sm:inline">Attendees</span> ({attendees.length})
+            </TabsTrigger>
+            <TabsTrigger value="links" className="gap-1.5">
+              <Link2 className="h-4 w-4" />
+              <span className="hidden sm:inline">Links</span> ({links.length})
+            </TabsTrigger>
+            <TabsTrigger value="files" className="gap-1.5">
+              <FileUp className="h-4 w-4" />
+              <span className="hidden sm:inline">Files</span> ({files.length})
+            </TabsTrigger>
+            <TabsTrigger value="forms" className="gap-1.5">
+              <ClipboardList className="h-4 w-4" />
+              <span className="hidden sm:inline">Forms</span> ({forms.length})
+            </TabsTrigger>
+          </TabsList>
+
+          {/* ATTENDEES TAB */}
+          <TabsContent value="attendees" className="space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">Grant Attendee Access</CardTitle>
+                    <CardDescription>
+                      Add names and emails — attendees sign in immediately using their email only (no password).
+                    </CardDescription>
+                  </div>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setShowBulk(!showBulk)}>
+                    {showBulk ? "Single Entry" : "Bulk Paste List"}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {showBulk ? (
+                  <form onSubmit={handleAddBulkAttendees} className="space-y-3">
+                    <textarea
+                      rows={4}
+                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      placeholder={"Rami Haddad, rami@club.lb\nMaya Khoury, maya@lbf.org.lb"}
+                      value={bulkText}
+                      onChange={(e) => setBulkText(e.target.value)}
+                    />
+                    <Button type="submit" size="sm" disabled={addAttMut.isPending}>
+                      <UserPlus className="mr-1.5 h-4 w-4" />
+                      Add All Attendees
+                    </Button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleAddSingleAttendee} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                    <Input
+                      placeholder="Full Name"
+                      required
+                      value={attName}
+                      onChange={(e) => setAttName(e.target.value)}
+                    />
+                    <Input
+                      type="email"
+                      placeholder="attendee@email.com"
+                      required
+                      value={attEmail}
+                      onChange={(e) => setAttEmail(e.target.value)}
+                    />
+                    <Button type="submit" disabled={addAttMut.isPending} className="font-semibold">
+                      <UserPlus className="mr-1.5 h-4 w-4" />
+                      Grant Access
+                    </Button>
+                  </form>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">
+                      Attendance Roster ({confirmedCount}/{attendees.length} confirmed in-app)
+                    </CardTitle>
+                    <CardDescription>
+                      Adjust anyone who left early or did not attend before exporting the PDF report.
+                    </CardDescription>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {attendees.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No attendees added yet. Add their name and email above to grant instant access.
+                  </p>
+                ) : (
+                  <div className="divide-y">
+                    {attendees.map((a) => {
+                      const magicUrl = `${origin}/attend?token=${a.access_token}`;
+                      return (
+                        <div
+                          key={a.id}
+                          className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <p className="truncate font-semibold text-foreground">{a.full_name}</p>
+                              {a.presence_confirmed ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-xs font-semibold text-success">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Confirmed
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                  <Clock className="h-3 w-3" />
+                                  Not yet
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-muted-foreground">{a.email}</p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Select
+                              value={a.attendance_status}
+                              onValueChange={(v) =>
+                                updateAttMut.mutate({
+                                  attendeeId: a.id,
+                                  status: v as AttendanceStatus,
+                                  note: a.attendance_note ?? undefined,
+                                })
+                              }
+                            >
+                              <SelectTrigger className="h-8 w-36 text-xs">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="pending">Pending</SelectItem>
+                                <SelectItem value="present">Present</SelectItem>
+                                <SelectItem value="left_early">Left Early</SelectItem>
+                                <SelectItem value="absent">Did Not Attend</SelectItem>
+                              </SelectContent>
+                            </Select>
+
+                            <Input
+                              className="h-8 w-36 text-xs"
+                              placeholder="Note (optional)"
+                              defaultValue={a.attendance_note ?? ""}
+                              onBlur={(e) => {
+                                const val = e.target.value.trim();
+                                if (val !== (a.attendance_note ?? "")) {
+                                  updateAttMut.mutate({
+                                    attendeeId: a.id,
+                                    status: a.attendance_status as AttendanceStatus,
+                                    note: val,
+                                  });
+                                }
+                              }}
+                            />
+
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs"
+                              onClick={() => copyText(magicUrl, `Direct access link for ${a.full_name}`)}
+                            >
+                              <Copy className="mr-1 h-3.5 w-3.5" />
+                              Pass Link
+                            </Button>
+
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                              onClick={() => removeAttMut.mutate(a.id)}
+                              aria-label="Remove attendee"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* LINKS TAB */}
+          <TabsContent value="links" className="space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Push a Link to Attendees</CardTitle>
+                <CardDescription>Links appear immediately in every attendee&apos;s Links tab.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addLinkMut.mutate();
+                  }}
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <Input
+                    placeholder="Link title (e.g. LBF 360 Sandbox Portal)"
+                    required
+                    value={linkTitle}
+                    onChange={(e) => setLinkTitle(e.target.value)}
+                  />
+                  <Input
+                    type="url"
+                    placeholder="https://..."
+                    required
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                  />
+                  <Input
+                    className="sm:col-span-2"
+                    placeholder="Short instruction (optional)"
+                    value={linkDesc}
+                    onChange={(e) => setLinkDesc(e.target.value)}
+                  />
+                  <div className="sm:col-span-2">
+                    <Button type="submit" size="sm" disabled={addLinkMut.isPending} className="font-semibold">
+                      <Link2 className="mr-1.5 h-4 w-4" />
+                      Push Link Now
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {links.map((l) => (
+                <Card key={l.id}>
+                  <CardContent className="flex items-start justify-between gap-3 p-4">
+                    <div className="min-w-0 space-y-1">
+                      <a
+                        href={l.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                      >
+                        <span className="truncate">{l.title}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                      </a>
+                      {l.description && <p className="text-xs text-muted-foreground">{l.description}</p>}
+                      <p className="truncate text-xs text-muted-foreground">{l.url}</p>
+                    </div>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="shrink-0 text-muted-foreground hover:text-destructive"
+                      onClick={() => delLinkMut.mutate(l.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </TabsContent>
+
+          {/* FILES TAB */}
+          <TabsContent value="files" className="space-y-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Send File Directly to Attendees</CardTitle>
+                <CardDescription>PDFs up to 15 MB, videos up to 10 MB, and photos up to 10 MB.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleUploadFile} className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">File Type</Label>
+                    <Select
+                      value={fileType}
+                      onValueChange={(v) => {
+                        setFileType(v as SharedFileType);
+                        setSelectedFile(null);
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="pdf">PDF (max 15 MB)</SelectItem>
+                        <SelectItem value="video">Video (max 10 MB)</SelectItem>
+                        <SelectItem value="photo">Photo (max 10 MB)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Display Title</Label>
+                    <Input
+                      placeholder="e.g. LBF 360 Quick Guide"
+                      value={fileTitle}
+                      onChange={(e) => setFileTitle(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Choose File</Label>
+                    <Input
+                      type="file"
+                      accept={
+                        fileType === "pdf"
+                          ? "application/pdf"
+                          : fileType === "video"
+                            ? "video/*"
+                            : "image/*"
+                      }
+                      onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <Button type="submit" size="sm" disabled={uploadingFile || !selectedFile} className="font-semibold">
+                      <FileUp className="mr-1.5 h-4 w-4" />
+                      {uploadingFile ? "Uploading..." : "Send File to Attendees"}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {files.map((f) => (
+                <Card key={f.id}>
+                  <CardContent className="flex items-center justify-between gap-3 p-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-accent text-vescio">
+                        {f.file_type === "pdf" ? (
+                          <FileText className="h-5 w-5" />
+                        ) : f.file_type === "video" ? (
+                          <Film className="h-5 w-5" />
+                        ) : (
+                          <ImageIcon className="h-5 w-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-sm text-foreground">{f.title}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {f.file_type.toUpperCase()} • {formatFileSize(f.file_size_bytes)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {f.signedUrl && (
+                        <Button asChild size="icon" variant="ghost">
+                          <a href={f.signedUrl} target="_blank" rel="noreferrer" aria-label="Open file">
+                            <ExternalLink className="h-4 w-4" />
+                          </a>
+                        </Button>
+                      )}
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() => delFileMut.mutate({ fileId: f.id, storagePath: f.storage_path })}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </TabsContent>
+
+          {/* FORMS TAB */}
+          <TabsContent value="forms" className="space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">
+                Build forms and collect structured answers &amp; file uploads from attendees.
+              </p>
+              <FormBuilderDialog onCreate={(p) => createFormMut.mutate(p)} isPending={createFormMut.isPending} />
+            </div>
+
+            {forms.length === 0 ? (
+              <Card className="border-dashed py-10 text-center">
+                <CardContent className="text-sm text-muted-foreground">
+                  No forms created yet. Click &ldquo;Build &amp; Send Form&rdquo; to push a form to attendees.
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-4">
+                {forms.map((form) => {
+                  const formResponses = responses.filter((r) => r.form_id === form.id);
+                  return (
+                    <Card key={form.id}>
+                      <CardHeader className="pb-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <CardTitle className="text-base text-navy">{form.title}</CardTitle>
+                            <CardDescription>
+                              {form.description ? `${form.description} • ` : ""}
+                              {form.questions.length} question(s) • {formResponses.length} response(s)
+                            </CardDescription>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => delFormMut.mutate(form.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </CardHeader>
+                      <CardContent>
+                        {formResponses.length === 0 ? (
+                          <p className="text-xs text-muted-foreground">Waiting for attendee responses...</p>
+                        ) : (
+                          <div className="space-y-3">
+                            {formResponses.map((r) => {
+                              const att = attendees.find((a) => a.id === r.attendee_id);
+                              return (
+                                <div key={r.id} className="rounded-lg border bg-muted/30 p-3 text-sm">
+                                  <p className="font-semibold text-navy">
+                                    {att ? `${att.full_name} (${att.email})` : "Attendee"}
+                                  </p>
+                                  <dl className="mt-2 space-y-1.5 text-xs">
+                                    {form.questions.map((q) => {
+                                      const val = (r.answers as Record<string, unknown>)[q.id];
+                                      let display: React.ReactNode = "—";
+                                      if (Array.isArray(val)) display = val.join(", ");
+                                      else if (typeof val === "boolean") display = val ? "Yes" : "No";
+                                      else if (val && typeof val === "object" && "fileName" in val) {
+                                        const up = val as FormUploadAnswer;
+                                        display = up.signedUrl ? (
+                                          <a
+                                            href={up.signedUrl}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                                          >
+                                            {up.fileName}
+                                            <ExternalLink className="h-3 w-3" />
+                                          </a>
+                                        ) : (
+                                          up.fileName
+                                        );
+                                      } else if (val !== null && val !== undefined && val !== "") {
+                                        display = String(val);
+                                      }
+                                      return (
+                                        <div key={q.id} className="flex flex-wrap gap-x-2">
+                                          <dt className="font-medium text-muted-foreground">{q.label}:</dt>
+                                          <dd className="text-foreground">{display}</dd>
+                                        </div>
+                                      );
+                                    })}
+                                  </dl>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
+      </main>
+    </div>
+  );
+}

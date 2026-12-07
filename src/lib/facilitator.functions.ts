@@ -1,0 +1,387 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  FILE_SIZE_LIMITS,
+  generateJoinCode,
+  type FormQuestion,
+  type FormUploadAnswer,
+} from "./workshop-types";
+import type { Json } from "@/integrations/supabase/types";
+
+function generateAccessToken(): string {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export const listSessions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase } = context;
+    const { data: sessions, error } = await supabase
+      .from("workshop_sessions")
+      .select("id, title, audience_type, session_date, location, join_code, status, created_at")
+      .order("session_date", { ascending: false })
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+
+    const { data: attendees, error: attErr } = await supabase
+      .from("session_attendees")
+      .select("session_id, presence_confirmed, attendance_status");
+    if (attErr) throw new Error(attErr.message);
+
+    const counts = new Map<string, { total: number; confirmed: number; present: number }>();
+    for (const a of attendees ?? []) {
+      const cur = counts.get(a.session_id) ?? { total: 0, confirmed: 0, present: 0 };
+      cur.total += 1;
+      if (a.presence_confirmed) cur.confirmed += 1;
+      if (a.attendance_status === "present") cur.present += 1;
+      counts.set(a.session_id, cur);
+    }
+
+    return (sessions ?? []).map((s) => ({
+      ...s,
+      counts: counts.get(s.id) ?? { total: 0, confirmed: 0, present: 0 },
+    }));
+  });
+
+export const createSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        title: z.string().trim().min(2, "Session title is required").max(160),
+        audienceType: z.enum(["employees", "clubs"]),
+        sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Valid date required"),
+        location: z.string().trim().max(160).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const joinCode = generateJoinCode();
+    const { data: created, error } = await supabase
+      .from("workshop_sessions")
+      .insert({
+        facilitator_id: userId,
+        title: data.title,
+        audience_type: data.audienceType,
+        session_date: data.sessionDate,
+        location: data.location || null,
+        join_code: joinCode,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return created;
+  });
+
+export const deleteSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ sessionId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("workshop_sessions")
+      .delete()
+      .eq("id", data.sessionId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const getSessionDetail = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ sessionId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { supabase } = context;
+    const { data: session, error } = await supabase
+      .from("workshop_sessions")
+      .select("*")
+      .eq("id", data.sessionId)
+      .single();
+    if (error || !session) throw new Error("Workshop session not found");
+
+    const [attendeesRes, linksRes, filesRes, formsRes, responsesRes] = await Promise.all([
+      supabase
+        .from("session_attendees")
+        .select("*")
+        .eq("session_id", data.sessionId)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("session_links")
+        .select("*")
+        .eq("session_id", data.sessionId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("session_files")
+        .select("*")
+        .eq("session_id", data.sessionId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("session_forms")
+        .select("*")
+        .eq("session_id", data.sessionId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("form_responses")
+        .select("*")
+        .eq("session_id", data.sessionId)
+        .order("submitted_at", { ascending: false }),
+    ]);
+
+    if (attendeesRes.error) throw new Error(attendeesRes.error.message);
+    if (linksRes.error) throw new Error(linksRes.error.message);
+    if (filesRes.error) throw new Error(filesRes.error.message);
+    if (formsRes.error) throw new Error(formsRes.error.message);
+    if (responsesRes.error) throw new Error(responsesRes.error.message);
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const filesWithUrls = await Promise.all(
+      (filesRes.data ?? []).map(async (f) => {
+        const { data: signed } = await supabaseAdmin.storage
+          .from("workshop-files")
+          .createSignedUrl(f.storage_path, 3600);
+        return { ...f, signedUrl: signed?.signedUrl ?? "" };
+      }),
+    );
+
+    const responsesWithUrls = await Promise.all(
+      (responsesRes.data ?? []).map(async (r) => {
+        const rawAnswers = (r.answers ?? {}) as Record<string, unknown>;
+        const resolved: Record<string, unknown> = { ...rawAnswers };
+        for (const [k, v] of Object.entries(rawAnswers)) {
+          if (v && typeof v === "object" && "storagePath" in v) {
+            const upload = v as FormUploadAnswer;
+            const { data: signed } = await supabaseAdmin.storage
+              .from("workshop-files")
+              .createSignedUrl(upload.storagePath, 3600);
+            resolved[k] = { ...upload, signedUrl: signed?.signedUrl ?? "" };
+          }
+        }
+        return { ...r, answers: resolved };
+      }),
+    );
+
+    return {
+      session,
+      attendees: attendeesRes.data ?? [],
+      links: linksRes.data ?? [],
+      files: filesWithUrls,
+      forms: (formsRes.data ?? []).map((f) => ({
+        ...f,
+        questions: (Array.isArray(f.questions) ? f.questions : []) as unknown as FormQuestion[],
+      })),
+      responses: responsesWithUrls,
+    };
+  });
+
+export const addAttendees = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        sessionId: z.string().uuid(),
+        attendees: z
+          .array(
+            z.object({
+              fullName: z.string().trim().min(1, "Name is required").max(120),
+              email: z.string().trim().email("Valid email is required").max(200),
+            }),
+          )
+          .min(1),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const rows = data.attendees.map((a) => ({
+      session_id: data.sessionId,
+      full_name: a.fullName,
+      email: a.email.toLowerCase(),
+      access_token: generateAccessToken(),
+    }));
+    const { data: inserted, error } = await context.supabase
+      .from("session_attendees")
+      .upsert(rows, { onConflict: "session_id,email", ignoreDuplicates: true })
+      .select();
+    if (error) throw new Error(error.message);
+    return inserted ?? [];
+  });
+
+export const removeAttendee = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ attendeeId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("session_attendees")
+      .delete()
+      .eq("id", data.attendeeId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const updateAttendance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        attendeeId: z.string().uuid(),
+        status: z.enum(["pending", "present", "left_early", "absent"]),
+        note: z.string().trim().max(240).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("session_attendees")
+      .update({
+        attendance_status: data.status,
+        attendance_note: data.note ?? null,
+      })
+      .eq("id", data.attendeeId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const addSessionLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        sessionId: z.string().uuid(),
+        title: z.string().trim().min(1).max(160),
+        url: z.string().trim().url("Please enter a valid URL (including https://)"),
+        description: z.string().trim().max(300).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: created, error } = await context.supabase
+      .from("session_links")
+      .insert({
+        session_id: data.sessionId,
+        title: data.title,
+        url: data.url,
+        description: data.description || null,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return created;
+  });
+
+export const deleteSessionLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ linkId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("session_links")
+      .delete()
+      .eq("id", data.linkId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const registerSessionFile = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        sessionId: z.string().uuid(),
+        title: z.string().trim().min(1).max(160),
+        fileType: z.enum(["pdf", "video", "photo"]),
+        storagePath: z.string().min(1),
+        fileSizeBytes: z.number().int().positive(),
+        mimeType: z.string().min(1),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const maxBytes = FILE_SIZE_LIMITS[data.fileType];
+    if (data.fileSizeBytes > maxBytes) {
+      throw new Error(`File exceeds maximum size for ${data.fileType}.`);
+    }
+    const { data: created, error } = await context.supabase
+      .from("session_files")
+      .insert({
+        session_id: data.sessionId,
+        title: data.title,
+        file_type: data.fileType,
+        storage_path: data.storagePath,
+        public_url: data.storagePath,
+        file_size_bytes: data.fileSizeBytes,
+        mime_type: data.mimeType,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return created;
+  });
+
+export const deleteSessionFile = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ fileId: z.string().uuid(), storagePath: z.string().min(1) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("session_files")
+      .delete()
+      .eq("id", data.fileId);
+    if (error) throw new Error(error.message);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.storage.from("workshop-files").remove([data.storagePath]);
+    return { ok: true };
+  });
+
+const QuestionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1).max(300),
+  type: z.enum(["text", "radio", "buttons", "checkbox", "scale", "boolean", "upload"]),
+  required: z.boolean(),
+  options: z.array(z.string().trim().min(1)).optional(),
+  scaleMin: z.number().int().optional(),
+  scaleMax: z.number().int().optional(),
+  scaleMinLabel: z.string().max(60).optional(),
+  scaleMaxLabel: z.string().max(60).optional(),
+});
+
+export const createSessionForm = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        sessionId: z.string().uuid(),
+        title: z.string().trim().min(1).max(160),
+        description: z.string().trim().max(400).optional(),
+        questions: z.array(QuestionSchema).min(1, "Add at least one question"),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: created, error } = await context.supabase
+      .from("session_forms")
+      .insert({
+        session_id: data.sessionId,
+        title: data.title,
+        description: data.description || null,
+        questions: data.questions as unknown as Json,
+        is_published: true,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return created;
+  });
+
+export const deleteSessionForm = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ formId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("session_forms")
+      .delete()
+      .eq("id", data.formId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
