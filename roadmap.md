@@ -1,3 +1,4 @@
 # Current tasks
-- Completed: recipient selection for links, files, and forms; recipient access checks; download choices; enlarged mobile attendee logos; automated rules and selection tests.
-- Remaining verification: live facilitator-to-attendee delivery, actual file download, and signed-in mobile header. Requires a permitted signed-in browser session; temporary test-account creation was declined.
+- Completed: recipient selection, file download choices, mobile attendee logos, session completion, and individual attendee access termination with history retained.
+- Completed: automated access and file-delivery rules, confirmation controls, and simulated browser checks for completed, revoked, and active attendee portals.
+- Remaining verification: live facilitator-to-attendee delivery, real stored-file downloads, and termination against a signed-in facilitator session. Requires permitted browser sign-in; temporary test-account creation was declined.

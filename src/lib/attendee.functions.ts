@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { FORM_UPLOAD_MAX_BYTES, type FormQuestion } from "./workshop-types";
+import { requireActiveWorkshop } from "./workshop-access";
 import { canReceiveMaterial, canDownloadMaterial } from "./material-recipients";
 import type { Json } from "@/integrations/supabase/types";
 
@@ -75,24 +76,11 @@ export const getAttendeeHub = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => z.object({ token: z.string().min(10) }).parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: attendee, error } = await supabaseAdmin
-      .from("session_attendees")
-      .select(
-        "id, session_id, full_name, email, presence_confirmed, presence_confirmed_at, attendance_status",
-      )
-      .eq("access_token", data.token)
-      .maybeSingle();
+    const { getWorkshopPass } = await import("./workshop-access.server");
+    const { attendee, session, accessState } = await getWorkshopPass(data.token);
+    if (accessState !== "active") return { accessState };
 
-    if (error || !attendee) {
-      throw new Error("Invalid or expired workshop pass. Please sign in again with your email.");
-    }
-
-    const [sessionRes, linksRes, filesRes, formsRes, responsesRes] = await Promise.all([
-      supabaseAdmin
-        .from("workshop_sessions")
-        .select("id, title, audience_type, session_date, location, join_code, status")
-        .eq("id", attendee.session_id)
-        .single(),
+    const [linksRes, filesRes, formsRes, responsesRes] = await Promise.all([
       supabaseAdmin
         .from("session_links")
         .select("id, title, url, description, recipient_ids, created_at")
@@ -118,28 +106,21 @@ export const getAttendeeHub = createServerFn({ method: "GET" })
         .eq("attendee_id", attendee.id),
     ]);
 
-    if (sessionRes.error || !sessionRes.data) throw new Error("Workshop session not found");
+    if (linksRes.error || filesRes.error || formsRes.error || responsesRes.error) throw new Error("Could not load workshop materials.");
 
-    const filesWithUrls = await Promise.all(
-      (filesRes.data ?? []).map(async (f) => {
-        const { data: signed } = await supabaseAdmin.storage
-          .from("workshop-files")
-          .createSignedUrl(f.storage_path, 3600);
-        let downloadUrl = "";
-        if (canDownloadMaterial(f.is_downloadable, f.recipient_ids, attendee.id)) {
-          const filename = f.storage_path.split("/").pop() ?? "workshop-file";
-          const { data: download } = await supabaseAdmin.storage
-            .from("workshop-files")
-            .createSignedUrl(f.storage_path, 300, { download: filename });
-          downloadUrl = download?.signedUrl ?? "";
-        }
-        return { ...f, signedUrl: signed?.signedUrl ?? "", downloadUrl };
-      }),
-    );
+    const filesWithUrls = (filesRes.data ?? []).map((f) => {
+      const fileUrl = `/api/workshop-file/${f.id}?token=${encodeURIComponent(data.token)}`;
+      return {
+        ...f,
+        signedUrl: fileUrl,
+        downloadUrl: canDownloadMaterial(f.is_downloadable, f.recipient_ids, attendee.id) ? `${fileUrl}&download=1` : "",
+      };
+    });
 
     return {
       attendee,
-      session: sessionRes.data,
+      accessState: "active" as const,
+      session,
       links: linksRes.data ?? [],
       files: filesWithUrls,
       forms: (formsRes.data ?? []).map((f) => ({
@@ -154,12 +135,9 @@ export const confirmAttendeePresence = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ token: z.string().min(10) }).parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: attendee, error: findErr } = await supabaseAdmin
-      .from("session_attendees")
-      .select("id, attendance_status")
-      .eq("access_token", data.token)
-      .maybeSingle();
-    if (findErr || !attendee) throw new Error("Invalid workshop pass.");
+    const { getWorkshopPass } = await import("./workshop-access.server");
+    const { attendee, accessState } = await getWorkshopPass(data.token);
+    requireActiveWorkshop(accessState);
 
     const nextStatus = attendee.attendance_status === "pending" ? "present" : attendee.attendance_status;
     const { data: updated, error } = await supabaseAdmin
@@ -197,12 +175,9 @@ export const createAttendeeUploadUrl = createServerFn({ method: "POST" })
       throw new Error("Only photos or PDF files are allowed.");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: attendee } = await supabaseAdmin
-      .from("session_attendees")
-      .select("id, session_id")
-      .eq("access_token", data.token)
-      .maybeSingle();
-    if (!attendee) throw new Error("Invalid workshop pass.");
+    const { getWorkshopPass } = await import("./workshop-access.server");
+    const { attendee, accessState } = await getWorkshopPass(data.token);
+    requireActiveWorkshop(accessState);
 
     const { data: form, error: formError } = await supabaseAdmin
       .from("session_forms")
@@ -247,12 +222,9 @@ export const submitAttendeeForm = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: attendee } = await supabaseAdmin
-      .from("session_attendees")
-      .select("id, session_id")
-      .eq("access_token", data.token)
-      .maybeSingle();
-    if (!attendee) throw new Error("Invalid workshop pass.");
+    const { getWorkshopPass } = await import("./workshop-access.server");
+    const { attendee, accessState } = await getWorkshopPass(data.token);
+    requireActiveWorkshop(accessState);
 
     const { data: form, error: formError } = await supabaseAdmin
       .from("session_forms")
@@ -282,4 +254,13 @@ export const submitAttendeeForm = createServerFn({ method: "POST" })
       .single();
     if (error) throw new Error(error.message);
     return saved;
+  });
+
+export const getSessionAccessByCode = createServerFn({ method: "GET" })
+  .inputValidator((input: unknown) => z.object({ code: z.string().trim().min(1).max(12) }).parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: session } = await supabaseAdmin.from("workshop_sessions").select("status")
+      .eq("join_code", data.code.toUpperCase()).maybeSingle();
+    return { completed: Boolean(session && session.status !== "active") };
   });

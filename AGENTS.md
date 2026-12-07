@@ -34,3 +34,7 @@ use the editor.
 - Check form publication, session membership, and recipient authorization for both responses and upload URL creation, so hidden forms cannot be accessed directly.
 - Use `is_downloadable` to control file download affordances; generate attachment signed URLs only for authorized downloadable files. View-only controls are not DRM.
 - Share recipient UI and authorization helpers across material types to keep single, multiple, and broadcast delivery consistent.
+
+- Centralize workshop pass state in `workshop-access.server.ts`; attendee reads, attendance confirmation, form submissions, upload preparation, and shared-file serving must reject completed or revoked access. Completion takes priority over attendee revocation.
+- Stream attendee shared files through the app's access-checked file endpoint instead of exposing storage URLs, so later revocations block new requests. Do not cache private file responses; preserve Range headers for video playback.
+- Termination updates session status or attendee access state without deleting attendance history; confirmation dialogs prevent accidental termination.

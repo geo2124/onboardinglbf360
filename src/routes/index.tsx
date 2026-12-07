@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { ArrowRight, Mail, KeyRound, Smartphone, CheckCircle2, Users, Building2 } from "lucide-react";
 import { toast } from "sonner";
@@ -8,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { attendeeSignInByEmail } from "@/lib/attendee.functions";
+import { attendeeSignInByEmail, getSessionAccessByCode } from "@/lib/attendee.functions";
+import { SESSION_COMPLETE_MESSAGE } from "@/lib/workshop-access";
 import lbfLogo from "@/assets/lbf360-logo.png.asset.json";
 import vescioLight from "@/assets/vescio-light.png.asset.json";
 
@@ -42,6 +44,13 @@ function HomePage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   const signInFn = useServerFn(attendeeSignInByEmail);
+  const sessionAccessFn = useServerFn(getSessionAccessByCode);
+  const { data: sessionAccess, isLoading: checkingSession } = useQuery({
+    queryKey: ["session-access", search.code],
+    queryFn: () => sessionAccessFn({ data: { code: search.code ?? "" } }),
+    enabled: Boolean(search.code),
+    refetchInterval: (query) => query.state.data?.completed ? false : 3_000,
+  });
 
   const [email, setEmail] = useState(search.email ?? "");
   const [joinCode, setJoinCode] = useState(search.code ?? "");
@@ -85,6 +94,13 @@ function HomePage() {
   function openSession(token: string) {
     localStorage.setItem(ATTENDEE_TOKEN_KEY, token);
     navigate({ to: "/attend", search: { token } });
+  }
+
+  if (search.code && checkingSession) {
+    return <main className="flex min-h-screen items-center justify-center bg-background p-6"><p>Checking workshop access...</p></main>;
+  }
+  if (sessionAccess?.completed) {
+    return <main className="flex min-h-screen items-center justify-center bg-background p-6"><p className="max-w-md text-center text-lg font-medium text-navy">{SESSION_COMPLETE_MESSAGE}</p></main>;
   }
 
   return (

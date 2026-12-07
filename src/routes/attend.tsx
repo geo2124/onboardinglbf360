@@ -17,6 +17,7 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { SESSION_COMPLETE_MESSAGE, ACCESS_TERMINATED_MESSAGE } from "@/lib/workshop-access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -87,7 +88,9 @@ function AttendeeHubPage() {
     queryKey: ["attendee-hub", token],
     queryFn: () => hubFn({ data: { token } }),
     enabled: Boolean(token),
-    refetchInterval: 15_000,
+    refetchInterval: (query) => query.state.data && query.state.data.accessState !== "active" ? false : 3_000,
+    refetchOnWindowFocus: "always",
+    retry: false,
   });
 
   const confirmMut = useMutation({
@@ -132,6 +135,16 @@ function AttendeeHubPage() {
           </CardContent>
         </Card>
       </div>
+    );
+  }
+
+  if (data.accessState !== "active") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-6">
+        <p className="max-w-md text-center text-lg font-medium text-navy">
+          {data.accessState === "completed" ? SESSION_COMPLETE_MESSAGE : ACCESS_TERMINATED_MESSAGE}
+        </p>
+      </main>
     );
   }
 

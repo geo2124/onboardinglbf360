@@ -23,6 +23,7 @@ import {
 import { toast } from "sonner";
 import { BrandHeader } from "@/components/BrandHeader";
 import { RecipientPicker } from "@/components/RecipientPicker";
+import { TerminateAccessButton } from "@/components/TerminateAccessButton";
 import { recipientLabel } from "@/lib/material-recipients";
 import { FormBuilderDialog } from "@/components/FormBuilderDialog";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,8 @@ import {
   createSessionForm,
   deleteSessionForm,
   updateSessionFileDownload,
+  terminateSession,
+  terminateAttendeeAccess,
 } from "@/lib/facilitator.functions";
 import {
   validateSharedFile,
@@ -92,6 +95,8 @@ function SessionCommandCenter() {
   const createFormFn = useServerFn(createSessionForm);
   const delFormFn = useServerFn(deleteSessionForm);
   const updateFileDownloadFn = useServerFn(updateSessionFileDownload);
+  const terminateSessionFn = useServerFn(terminateSession);
+  const terminateAccessFn = useServerFn(terminateAttendeeAccess);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["session-detail", sessionId],
@@ -125,6 +130,21 @@ function SessionCommandCenter() {
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["session-detail", sessionId] });
 
   const regFileMut = useMutation({ mutationFn: regFileFn });
+
+  const terminateSessionMut = useMutation({
+    mutationFn: () => terminateSessionFn({ data: { sessionId } }),
+    onSuccess: () => {
+      toast.success("Session completed. Attendee access has ended.");
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["facilitator-sessions"] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not terminate session"),
+  });
+  const terminateAccessMut = useMutation({
+    mutationFn: (attendeeId: string) => terminateAccessFn({ data: { attendeeId, sessionId } }),
+    onSuccess: () => { toast.success("Attendee access terminated"); invalidate(); },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not terminate attendee access"),
+  });
 
   const addAttMut = useMutation({
     mutationFn: (list: Array<{ fullName: string; email: string }>) =>
@@ -387,6 +407,7 @@ function SessionCommandCenter() {
                   CODE: {session.join_code}
                 </span>
                 <span className="text-xs text-muted-foreground">{session.session_date}</span>
+                {session.status !== "active" && <Badge variant="outline">Session Complete</Badge>}
               </div>
               <h1 className="truncate font-[family-name:var(--font-display)] text-2xl font-extrabold uppercase tracking-tight text-navy sm:text-3xl">
                 {session.title}
@@ -394,6 +415,13 @@ function SessionCommandCenter() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <TerminateAccessButton
+                label="Terminate Session"
+                title="Terminate this workshop session?"
+                description="All attendees will lose access and see the session completion message. Attendance records and responses are kept. This cannot be undone here."
+                disabled={session.status !== "active" || terminateSessionMut.isPending}
+                onConfirm={() => terminateSessionMut.mutate()}
+              />
               <Button size="sm" variant="outline" onClick={() => copyText(sessionJoinUrl, "Session join link")}>
                 <Copy className="mr-1.5 h-4 w-4" />
                 Copy Join Link
@@ -524,6 +552,7 @@ function SessionCommandCenter() {
                               )}
                             </div>
                             <p className="truncate text-xs text-muted-foreground">{a.email}</p>
+                            {a.access_revoked && <Badge variant="destructive">Access Terminated</Badge>}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
@@ -568,11 +597,20 @@ function SessionCommandCenter() {
                               size="sm"
                               variant="outline"
                               className="h-8 text-xs"
+                              disabled={a.access_revoked || session.status !== "active"}
                               onClick={() => copyText(magicUrl, `Direct access link for ${a.full_name}`)}
                             >
                               <Copy className="mr-1 h-3.5 w-3.5" />
                               Pass Link
                             </Button>
+
+                            <TerminateAccessButton
+                              label="Terminate Access"
+                              title={`Terminate access for ${a.full_name}?`}
+                              description="This attendee will lose workshop access. Their attendance records and submitted responses are kept. This cannot be undone here."
+                              disabled={a.access_revoked || session.status !== "active" || terminateAccessMut.isPending}
+                              onConfirm={() => terminateAccessMut.mutate(a.id)}
+                            />
 
                             <Button
                               size="icon"

@@ -91,6 +91,7 @@ export type Database = {
       }
       session_attendees: {
         Row: {
+          access_revoked: boolean
           access_token: string
           attendance_note: string | null
           attendance_status: string
@@ -104,6 +105,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          access_revoked?: boolean
           access_token: string
           attendance_note?: string | null
           attendance_status?: string
@@ -116,6 +118,7 @@ export type Database = {
           session_id: string
         }
         Update: {
+          access_revoked?: boolean
           access_token?: string
           attendance_note?: string | null
           attendance_status?: string

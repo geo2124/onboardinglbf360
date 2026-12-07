@@ -1,0 +1,1 @@
+ALTER TABLE public.session_attendees ADD COLUMN access_revoked boolean NOT NULL DEFAULT false;

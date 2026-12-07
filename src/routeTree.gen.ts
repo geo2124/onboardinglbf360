@@ -15,6 +15,7 @@ import { Route as AttendRouteImport } from './routes/attend'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedWorkshopsRouteImport } from './routes/_authenticated/workshops'
 import { Route as AuthenticatedSessionsSessionIdRouteImport } from './routes/_authenticated/sessions.$sessionId'
+import { Route as ApiWorkshopFileFileIdRouteImport } from './routes/api/workshop-file/$fileId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +47,11 @@ const AuthenticatedSessionsSessionIdRoute =
     path: '/sessions/$sessionId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiWorkshopFileFileIdRoute = ApiWorkshopFileFileIdRouteImport.update({
+  id: '/api/workshop-file/$fileId',
+  path: '/api/workshop-file/$fileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/workshops': typeof AuthenticatedWorkshopsRoute
   '/sessions/$sessionId': typeof AuthenticatedSessionsSessionIdRoute
+  '/api/workshop-file/$fileId': typeof ApiWorkshopFileFileIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/workshops': typeof AuthenticatedWorkshopsRoute
   '/sessions/$sessionId': typeof AuthenticatedSessionsSessionIdRoute
+  '/api/workshop-file/$fileId': typeof ApiWorkshopFileFileIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -69,12 +77,25 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/workshops': typeof AuthenticatedWorkshopsRoute
   '/_authenticated/sessions/$sessionId': typeof AuthenticatedSessionsSessionIdRoute
+  '/api/workshop-file/$fileId': typeof ApiWorkshopFileFileIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/attend' | '/auth' | '/workshops' | '/sessions/$sessionId'
+  fullPaths:
+    | '/'
+    | '/attend'
+    | '/auth'
+    | '/workshops'
+    | '/sessions/$sessionId'
+    | '/api/workshop-file/$fileId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/attend' | '/auth' | '/workshops' | '/sessions/$sessionId'
+  to:
+    | '/'
+    | '/attend'
+    | '/auth'
+    | '/workshops'
+    | '/sessions/$sessionId'
+    | '/api/workshop-file/$fileId'
   id:
     | '__root__'
     | '/'
@@ -83,6 +104,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/workshops'
     | '/_authenticated/sessions/$sessionId'
+    | '/api/workshop-file/$fileId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -90,6 +112,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AttendRoute: typeof AttendRoute
   AuthRoute: typeof AuthRoute
+  ApiWorkshopFileFileIdRoute: typeof ApiWorkshopFileFileIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -136,6 +159,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSessionsSessionIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/workshop-file/$fileId': {
+      id: '/api/workshop-file/$fileId'
+      path: '/api/workshop-file/$fileId'
+      fullPath: '/api/workshop-file/$fileId'
+      preLoaderRoute: typeof ApiWorkshopFileFileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -157,6 +187,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AttendRoute: AttendRoute,
   AuthRoute: AuthRoute,
+  ApiWorkshopFileFileIdRoute: ApiWorkshopFileFileIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

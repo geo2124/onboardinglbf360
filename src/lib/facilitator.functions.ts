@@ -493,3 +493,24 @@ export const updateSessionFileDownload = createServerFn({ method: "POST" })
     if (error || !updated) throw new Error("Could not update this file's download setting.");
     return { ok: true };
   });
+
+
+export const terminateSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ sessionId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: updated, error } = await context.supabase.from("workshop_sessions")
+      .update({ status: "completed" }).eq("id", data.sessionId).select("id").single();
+    if (error || !updated) throw new Error("Could not terminate this session.");
+    return { ok: true };
+  });
+
+export const terminateAttendeeAccess = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ attendeeId: z.string().uuid(), sessionId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: updated, error } = await context.supabase.from("session_attendees")
+      .update({ access_revoked: true }).eq("id", data.attendeeId).eq("session_id", data.sessionId).select("id").single();
+    if (error || !updated) throw new Error("Could not terminate this attendee's access.");
+    return { ok: true };
+  });
